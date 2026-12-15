@@ -2,7 +2,7 @@
 
 A personal data platform that turns my money tracker (a Google Sheet) into clean, tested tables in Databricks, a dashboard, and an LLM analyst agent that answers questions about my spending in plain English. It's built to learn data engineering (pipelines, data quality, dimensional modelling) and AI engineering (tool calling, text-to-SQL, guardrails, evals) on real, messy data.
 
-Status as of 30 Oct 2026: **Phase 0 (setup) done** (19 Oct): Databricks Free Edition, GitHub repo, Google service account, nightly ingest into bronze; details `docs/phase 0/`. **Phase 1 (pipeline) done** (30 Oct): `silver.transactions` cleaned in PySpark with data tests, and the balance check (`silver.balance_check`) shows every month's recomputed balance matches the sheet or differs only by a known sheet formula error; details `docs/phase 1/`. **Phase 2 (gold + dashboard) done** (30 Oct): 4 gold tables, monthly living spend reconciles with the sheet's own totals, AI/BI dashboard deployed by the bundle; the dashboard's visual review is still open; details `docs/phase 2/`. **Phase 3 (agent v1) started** (30 Oct): semantic layer, guarded `run_sql`, hand-written tool loop on a Databricks-hosted model, `uv run ask "..."`; next is the golden question set; details `docs/phase 3/`. A visitor's overview is in `README.md`.
+Status as of 15 Dec 2026: **Phase 0 (setup) done** (19 Oct): Databricks Free Edition, GitHub repo, Google service account, nightly ingest into bronze; details `docs/phase 0/`. **Phase 1 (pipeline) done** (30 Oct): `silver.transactions` cleaned in PySpark with data tests, and the balance check (`silver.balance_check`) shows every month's recomputed balance matches the sheet or differs only by a known sheet formula error; details `docs/phase 1/`. **Phase 2 (gold + dashboard) done** (30 Oct): 4 gold tables, monthly living spend reconciles with the sheet's own totals, AI/BI dashboard deployed by the bundle; the dashboard's visual review is still open; details `docs/phase 2/`. **Phase 3 (agent v1) nearly done** (6 Nov): semantic layer, guarded tools, hand-written loop, a 55-question golden set with an eval runner, a Genie baseline and a local chat page. Agent 53/55, Genie with the semantic layer 52/55 (31/55 without it), effectively a tie. Steps 11 (synthetic dataset) and 12 (wrap-up) are left; details `docs/phase 3/`. **Next: Phase 4, a public demo** (decided 15 Dec, section 9): a fake sheet through the same Databricks pipeline, a public website on that demo data, and a private app on my real data. Databricks refused all compute from 6 Nov to 12 Dec (cause unknown, Appendix A); the pipeline caught up on 12 Dec. A visitor's overview is in `README.md`.
 
 "Verified" below means checked on my own data or workspace; "Not verified" means designed but not yet tested. Real amounts and names never appear in this repo (see section 8).
 
@@ -16,14 +16,16 @@ Status as of 30 Oct 2026: **Phase 0 (setup) done** (19 Oct): Databricks Free Edi
 - A pipeline that fixes the sheet's real data-quality problems in code, with tests, instead of by hand in formulas.
 - One definition of "living spend", used everywhere: dashboard, agent, and any later dataset.
 - An agent that is dataset-agnostic: the money tracker is the first dataset, not the only one.
-- Everything free: Databricks Free Edition, GitHub Actions on a public repo, the Google Sheets API, Databricks-hosted models.
+- Everything free: Databricks Free Edition, GitHub Actions on a public repo, the Google Sheets API, Databricks-hosted models, Streamlit Community Cloud.
 - Learn by building: each phase ends with something working and a write-up of what I learned.
+- Reachable: anyone with a link can try the agent and the dashboard on synthetic data, see the SQL behind each answer, and read how the same approach would help a company. I can reach my real data the same way, behind a login only I have.
 
 **Non-goals**
 
 - Replacing the sheet. The sheet stays my input app.
 - Budgeting advice, investment advice, or anything that moves money.
 - Publishing my real data. Anything public uses a synthetic dataset.
+- Letting the public use my Databricks workspace. Visitors never reach my SQL warehouse, my tables or my jobs; the only Databricks service they use is the model, through a token that can do nothing else.
 - Real-time updates. Once a day is enough for how often I log.
 
 ## 2. Architecture at a glance
@@ -54,6 +56,24 @@ Google Sheet ──► GitHub Actions ──push raw snapshot──► Databrick
 | Dashboard | Databricks AI/BI dashboard on gold | `dashboards/`, deployed by the bundle |
 | Analyst agent | Tool-calling loop: semantic layer → SQL → answer | `src/analyst_agent/agent/`, my laptop |
 | LLM | A model hosted by Databricks, so data stays in Databricks | Databricks Foundation Model API |
+| Demo sheet (Phase 3) | A fake Google Sheet with the real sheet's quirks, made-up numbers and names | Google Drive, public |
+| Demo pipeline (Phase 3) | The same ingest and job on the demo sheet | `workspace.demo_bronze` / `demo_silver` / `demo_gold` |
+| Public website (Phase 4) | Chat, dashboard and a "for companies" page on demo gold, open to anyone | Streamlit Community Cloud |
+| Private app (Phase 4) | The same app on my real gold tables, behind my Databricks login | Databricks Apps, inside my workspace |
+
+**From Phase 4: two ways in.** One app (`app/`), with the data source chosen by a setting. The public website never has access to real data.
+
+```
+ Demo sheet ──► same ingest + job ──► demo_gold ──export Parquet──► PUBLIC website (Streamlit Community Cloud)
+ (fake)                                                              anyone with the link
+                                                                     SQL: DuckDB on the Parquet files
+                                                                     model: Databricks, token scoped to model serving only
+
+ My sheet ───► same ingest + job ──► gold ───────────────────────► PRIVATE app (Databricks App)
+ (real)                                                              login = my Databricks login
+                                                                     SQL: the SQL warehouse, gold only
+                                                                     data never leaves Databricks
+```
 
 **Push, don't pull:** Free Edition limits outbound internet, so a notebook calling the Google API may be blocked. The GitHub Action authenticates with a Google service account (Viewer on the sheet) and uploads through the Databricks Files API.
 
@@ -127,7 +147,7 @@ The agent writes SQL and lets the warehouse do the maths. The LLM's job is to un
 | `describe_dataset(name)` | Built | The semantic layer: tables, columns, rules, metrics, example SQL |
 | `run_sql(sql)` | Built | One guarded `SELECT` on the dataset's tables; returns rows or an error to fix |
 | `search_values(column, text)` | Phase 4 | Fuzzy or vector lookup of real values ("public transport" → bus and MRT items) |
-| `make_chart(spec)` | Later | A chart spec the chat UI draws |
+| `make_chart(spec)` | Replaced in Phase 4 | The app picks a chart from the result's shape (a date or category column plus a number), not from the question, so the model needn't do it |
 
 ### 6.2 Semantic layer
 
@@ -164,6 +184,8 @@ Not built yet: a separate read-only identity for the agent (see section 11).
 
 Behind one `chat` function, so swapping providers is one new function. Default: a model hosted by Databricks (Qwen 3.5 122B), so data stays in Databricks. A third-party model (Claude, Gemini) is a later option, with people's names replaced by tokens first. The loop is written by hand before reaching for a framework, to understand what frameworks do.
 
+From Phase 4 the public website uses the same Databricks-hosted model (decided 15 Dec: no outside API), so the demo shows the same agent the evals measured. Its token is scoped to model serving only. Visitors' questions count against my Free Edition model allowance, so the site has per-visitor and per-day limits (section 8).
+
 ## 7. How everything connects
 
 ### 7.1 Repo layout
@@ -175,6 +197,7 @@ See `README.md` → Repo layout. Rule of thumb: **logic lives in `src/`, noteboo
 - **Every push to `main`** → GitHub `deploy` workflow → `uv run pytest` → `databricks bundle deploy` (job, notebooks, `src/`, dashboard). A failing test deploys nothing.
 - **Every night (02:00 SGT, often 1–4 h late)** → GitHub `ingest` workflow → pull the sheet → JSON snapshot in the Volume → start `sheet_pipeline`: bronze → silver → gold.
 - **The agent** runs on my laptop with my Databricks CLI login: it reads the semantic layer from the repo, sends SQL to the Serverless Starter Warehouse, and calls the model endpoint.
+- **Planned (Phases 3–4):** the nightly run also loads the demo sheet into `demo_*`; a GitHub Action then exports `demo_gold` as Parquet for the public website. The private app runs inside Databricks and reads `gold` directly.
 
 ### 7.3 Request flow: "how much did I spend in March?"
 
@@ -192,7 +215,10 @@ my question → loop.py → model: "call describe_dataset('money')"
 - **Read-only on the sheet:** the service account is a Viewer and uses the read-only Sheets scope.
 - **The agent only reads:** one `SELECT` on gold, row limit, timeout.
 - **Data stays in Databricks** by default (Databricks-hosted model). An outside LLM is my decision, with names replaced by tokens first.
-- **Public demos use synthetic data** with the same schema and quirks.
+- **Public demos use synthetic data** with the same schema and quirks, run through the same pipeline.
+- **The public website holds no credential that can read a table or start a job:** its Databricks token is scoped to model serving only, and its SQL runs on Parquet files inside the site. The real-data path is never deployed there.
+- **The private app sits behind my Databricks login** and runs as its own identity with `SELECT` on `gold` only (planned; not verified on Free Edition).
+- **Public usage limits:** questions per visitor per hour, questions per day for the whole site, and a maximum question length, all read from settings. When the daily limit is reached the demo pauses until the next day; the private app and the nightly pipeline don't depend on it.
 - **Free tier, no billing:** the Google Cloud project has no billing account.
 
 ## 9. Roadmap
@@ -214,16 +240,51 @@ Each phase ends with something usable and a gate I can check.
 - Still open: my visual review of the dashboard.
 
 **Phase 3: agent v1** (started 30 Oct 2026; steps in `docs/phase 3/phase-3-core.md`)
-- Semantic layer, guarded tools, hand-written loop, golden question set, simple chat UI, synthetic dataset for public demos.
-- Done when: the agent beats Genie on the golden question set.
+- Done (steps 0–10, by 6 Nov): semantic layer, guarded tools, hand-written loop, model comparison, 55-question golden set and eval runner, fixes from the eval (47 → 53/55), Genie baseline, local chat page.
+- Step 11, synthetic dataset: a fake Google Sheet with the real sheet's quirks (a tab per month, schema drift, swapped dates, summary rows, opening balances, one-offs, a month with no data), made-up numbers and names. The same ingest and job load it into `demo_bronze` / `demo_silver` / `demo_gold`, so the demo proves the real pipeline and the real living-spend rule, not a copy of them.
+- Step 12, wrap-up: record the Genie result, status lines and open items.
+- Done when: the agent beats Genie on the golden question set. 6 Nov: 53 vs 52 of 55, effectively a tie, to be recorded as one. The main finding: the semantic layer raised Genie from 31 to 52.
 
-**Phase 4: RAG and evals**
+**Phase 4: public demo** (planned, from 18 Dec 2026)
+
+Goal: anyone can open a link, ask a question in plain English, and see the answer, the SQL behind it and a chart, on synthetic data. I can do the same on my real data, behind my own login. A recruiter can see what it does and how it would help a company.
+
+Decisions (15 Dec 2026):
+- Fake data goes through Databricks, the same pipeline as the real data (Phase 3 step 11).
+- One app, two ways in: a public website on demo data and a private app on real data (section 2).
+- No outside LLM: both use the Databricks-hosted model. The public site's token is scoped to model serving only.
+- The public website reads exported Parquet files, never my workspace, so visitors can't use up the SQL warehouse or reach real tables.
+- The private app runs as a Databricks App behind my Databricks login. Fallback, if Free Edition doesn't allow it: a second Streamlit Community Cloud app limited to my email.
+
+Steps:
+1. **Access check:** can Free Edition run a Databricks App, how many, and does it stop by itself? Can a token be scoped to model serving only? Both are checked before anything is built on them, like Genie in Phase 3 step 9a.
+2. **Backend switch:** `ANALYST_BACKEND=databricks|duckdb`. The agent keeps writing Databricks SQL and the semantic layer stays as it is; the DuckDB backend translates each query with `sqlglot` after the same guardrails (one `SELECT`, gold tables only, `LIMIT`, timeout). Tests run the guardrails on both.
+3. **Fuller agent result:** `Answer` also carries the result rows, timings and any error, for charts and logging. A general check that every number in the answer appears in a query result, flagged when it doesn't.
+4. **The app:** chat with follow-up questions, clickable example questions, a chart chosen from the result's shape, a "How I got this" section (SQL, result table, steps), a "synthetic data" label and a "data as of" date, plain-word errors, and the usage limits from section 8.
+5. **Dashboard page:** the views of the Databricks dashboard rebuilt in the app, so the public can use them on demo data.
+6. **"For companies" page:** the problem, what was built, measured results with how they were measured, and how it maps to a company: self-serve answers for finance or ops teams, one agreed set of metric definitions, evals before release, guardrails in code.
+7. **Export:** after the nightly demo run, a GitHub Action exports `demo_gold` as Parquet for the website.
+8. **Private app:** deploy the app as a Databricks App on real `gold`, with its own read-only identity.
+9. **Public website:** deploy to Streamlit Community Cloud with the model-only token and the limits, plus a CI check that the app starts and answers one question with a scripted fake model.
+10. **README and demo GIF:** the live link and a 60–90 s GIF at the top, 3 measured results, the architecture, "try these questions". Recordings of the Databricks job and dashboard use the demo data only.
+
+Done when: a stranger opens the link on a phone, asks 3 questions and sees answers with SQL and charts; I can ask the same on my real data through the private app; and no real data, token or workspace URL is reachable from the public site or the repo.
+
+**Phase 5: quality you can see** (planned)
+- An eval set for the demo data: the same question types (including no-data and refusal traps), answers computed from reference SQL, runnable on the DuckDB backend.
+- Eval in CI on pull requests that touch the agent, the semantic layer or the evals, failing on a drop in score; a score badge in the README. The cost and model usage of one run are measured before it's switched on.
+- A run log for every question (time, SQL, rows, latency, errors, guardrail blocks, thumbs up or down) and an "Agent health" page. On the public host the log resets when the site restarts, which is fine for a demo.
+- Done when: the README's score comes from a saved run on demo data, and the health page shows real traffic.
+
+**Phase 6: RAG and a second dataset** (was Phase 4)
 - `search_values` (vector search on item names), few-shot SQL examples, MLflow tracing, a second dataset (workouts), CSV upload.
 - Done when: the agent answers a question across money and workouts.
 
-**Phase 5: stretch** (optional)
-- Port the transformations to dbt; run gold on a 30-day Snowflake trial.
-- Done when: the same models run on two warehouses.
+**Phase 7: stretch** (optional)
+- Port the transformations to dbt; run gold on a 30-day Snowflake trial. Done when the same models run on two warehouses.
+- An MCP server exposing the agent's tools through the same guardrails.
+- Weekly insights: unusual categories found in SQL, summarised by the model from those rows only.
+- A simple month-end forecast, only once there's enough history to test it honestly.
 
 ## 10. Testing
 
@@ -234,16 +295,21 @@ Each phase ends with something usable and a gate I can check.
 
 ## 11. Open questions
 
-- **Read-only identity for the agent:** today `run_sql` runs with my own login, guarded by the SQL parser. A separate identity with SELECT on gold only would be stronger. Not verified whether Free Edition supports it.
+- **Read-only identity for the agent:** today `run_sql` runs with my own login, guarded by the SQL parser. A separate identity with SELECT on gold only would be stronger. A Databricks App gets its own identity, so Phase 4 may settle this. Not verified whether Free Edition supports it.
 - **Dashboard rendering:** every widget was accepted by Databricks, but nobody has looked at the money map (Sankey) rendered yet.
-- **Sharing on Free Edition:** whether I can add other users to the workspace. Not verified.
+- **Sharing on Free Edition:** whether I can add other users to the workspace. Not verified, and no longer needed: the public website (Phase 4) replaces sharing the workspace.
+- **Databricks Apps on Free Edition:** allowed? How many, and do they stop by themselves? Phase 4 step 1.
+- **Model allowance under public use:** how many visitor questions a day the Free Edition model allowance takes, and whether hitting it affects anything beyond the model. Not verified; the site's daily limit is set low until measured.
+- **Demo schemas or a demo catalog:** separate schemas (`demo_bronze` …) work in the existing `workspace` catalog; whether Free Edition allows a second catalog is not verified.
+- **Streamlit Community Cloud with uv:** whether it installs from `uv.lock` directly or needs a `requirements.txt` exported by `uv export`. Not verified.
+- **Why Databricks blocked compute** (27–29 Oct and 6 Nov – 12 Dec): no notice or email explained it either time.
 - **Two money-in rows** whose meaning I haven't confirmed (one in `3/26`, one in `10/25`): are they paybacks or work money? They're treated as paybacks for now.
 - **One long `Transactions` tab** in the sheet from now on: optional, my call.
 - **Base currency and categories:** SGD with THB as a display conversion? Keep the 8 categories, or split Food?
 - **dbt or PySpark:** built in PySpark for now; dbt is a Phase 5 option.
 - **Local Databricks CLI** is older than the one GitHub uses; deploys work but print a warning.
 
-## Appendix A: Verified facts (my workspace and data, 19–30 Oct 2026)
+## Appendix A: Verified facts (my workspace and data, 19 Oct – 15 Dec 2026)
 
 - **Sheet:** 13 month tabs and 2 template tabs; column layout changes three times; the first tab has no `Remaining` column.
 - **Ingest:** reads every tab in ~1 minute; a nightly run uses about 0.5 DBU, far inside the free limit.
@@ -254,6 +320,9 @@ Each phase ends with something usable and a gate I can check.
 - **Gold vs sheet totals:** 6 of 13 months match exactly; 3 differ only by `Correction` rows; the rest are explained row by row (a stale formula, a reimbursable row, shared meals).
 - **Hosted models (30 Oct):** Qwen 3.5 122B, GPT-OSS 120B and Llama 4 Maverick answered 4 test questions with correct numbers; Llama 4 once said "S$0" for a month with no data; Llama 3.3 70B got the first question wrong. One listed endpoint was retired.
 - **Dashboards as code:** the CLI deploys a `.lvdash.json` dashboard from the bundle; the warehouse is looked up by name.
+- **Second Databricks block (6 Nov – 12 Dec):** every nightly job start was refused with the same "disabled temporarily" message; model calls ("cannot create or query foundation model endpoints") and the SQL warehouse were refused too. The sheet upload kept working, so snapshots kept landing. It lifted by itself on 12 Dec; one manual `ingest` run loaded the backlog, and the nightly runs on 13 and 14 Dec succeeded. No email or workspace notice explained it.
+- **Token auto-scoping (19 Nov):** Databricks narrowed my token from all APIs to the ones it had used (workspace, jobs, files, sql, unity-catalog, dashboards, model-serving, genie). Every call in the repo is covered, and `bundle validate` still passes. It was not the cause of the block, which started 13 days earlier.
+- **Notification recipient rules (from 30 Jan 2027):** no effect; the job has no email notifications.
 
 ## Appendix B: Tech stack
 
@@ -290,4 +359,6 @@ Each phase ends with something usable and a gate I can check.
 
 - [Databricks Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations): quotas, outbound internet, Apps, vector search
 - [Databricks Free Edition overview](https://docs.databricks.com/aws/en/getting-started/free-edition): included features
+- [Databricks Apps](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/): hosting the private app inside the workspace (Phase 4)
+- [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud): hosting the public website (Phase 4)
 - [Databricks Community: Free Edition outbound internet blocked](https://community.databricks.com/t5/data-engineering/free-edition-outbound-internet-suddenly-blocked-error/m-p/132638): why data is pushed in from outside

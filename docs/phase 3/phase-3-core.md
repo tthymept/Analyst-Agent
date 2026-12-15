@@ -1,6 +1,6 @@
 # Phase 3: agent v1
 
-Status (6 Nov 2026): steps 0–8, 9a–9d and 10 done. On the same day, agent **53/55**, Genie with the semantic layer (round B) **52/55**, Genie with tables only (round A) **31/55**. The agent passes the gate by one question, which is effectively a tie. How to settle it is an open decision. Full details of every step: `phase-3-build-log.md` in this folder.
+Status (15 Dec 2026): steps 0–8, 9a–9d and 10 done. On 6 Nov, agent **53/55**, Genie with the semantic layer (round B) **52/55**, Genie with tables only (round A) **31/55**. The agent passes the gate by one question, which is effectively a tie; decided 15 Dec to record it as a tie in step 12. Next: step 11, now a fake sheet through the real pipeline (decided 15 Dec, so the public demo in Phase 4 can use it). Databricks refused all compute from 6 Nov to 12 Dec, which paused the work; it's back. Full details of every step: `phase-3-build-log.md` in this folder.
 
 ## What Phase 3 builds
 
@@ -46,8 +46,11 @@ Built one step at a time from step 6 on: Claude builds and explains, I test, the
    - 9c. Run and score round A (tables only): **31/55**, every wrong answer from a wrong query. **Done.**
    - 9d. Round B and the agent on the same day: **52/55 vs 53/55**, effectively a tie. **Done; how to settle it is open.**
 10. Simple chat UI: a Streamlit page in `app/chat.py`, on this laptop only for now. **Done.**
-11. Synthetic dataset for public demos: same schema and quirks, fake numbers and names.
-12. Final check and wrap-up.
+11. Synthetic dataset for public demos, through the real pipeline (decided 15 Dec):
+   - 11a. A generator for a fake workbook: a tab per month, the real sheet's quirks (schema drift, date only on a day's first row, swapped dates, summary rows, opening balances, one-offs, reimbursable items, a month with no data), made-up items, names and numbers. Tests on its output.
+   - 11b. A fake Google Sheet filled from it, readable by the service account.
+   - 11c. The same ingest and job load it into `demo_bronze` / `demo_silver` / `demo_gold` (the bundle runs the job a second time with different schemas). The silver data tests, balance check and gold tests must pass on it.
+12. Final check and wrap-up: record the Genie gate as a tie (53 vs 52), the main finding (the semantic layer raised Genie from 31 to 52), and the open items that move to Phase 4 and later.
 
 Commit status: steps 1–5 in `602447a`. Step 0 (docs) is in the next commit.
 
@@ -59,6 +62,8 @@ Commit status: steps 1–5 in `602447a`. Step 0 (docs) is in the next commit.
 - **Tool errors go back to the model,** not to me, so it can fix its own query.
 - **Written by hand first,** before LangGraph or Agent Bricks, to understand what those frameworks do.
 - **Golden answers are computed, not stored** (step 6): the repo keeps each question's reference SQL; the expected answer is whatever it returns from gold at eval time. No real numbers in the public repo, and answers stay right as the data grows. A private copy (`*.private.*`, git-ignored) is for checking by hand.
+- **The Genie gate is a tie** (15 Dec): 53 vs 52 of 55 is within the noise. What it shows is that the semantic layer does most of the work.
+- **Fake data goes through the real pipeline** (step 11, 15 Dec): a fake sheet, not fake gold tables, so the demo proves the ingest, the data tests and the living-spend rule on data anyone can see.
 
 ## Things to check during Phase 3
 
