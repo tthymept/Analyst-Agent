@@ -48,7 +48,7 @@ Built one step at a time from step 6 on: Claude builds and explains, I test, the
 10. Simple chat UI: a Streamlit page in `app/chat.py`, on this laptop only for now. **Done.**
 11. Synthetic dataset for public demos, through the real pipeline (decided 15 Dec):
    - 11a. A generator for a fake workbook (`demo/fake_sheet.py`): a tab per month, the real sheet's quirks (schema drift, date only on a day's first row, swapped dates, summary rows, opening balances, one-offs, reimbursable items, a month with no data), the real spending rhythm from counts and shares, made-up items, names and numbers. 6 tests run it through the real silver and gold code. **Done.**
-   - 11b. A fake Google Sheet filled from it, readable by the service account.
+   - 11b. A fake Google Sheet filled from it (`demo/write_sheet.py`): typed cells (text dates stay text, formulas stay formulas), an About tab first (made-up data, what it's for, how to read it), every tab rebuilt in one batch, writes only to a sheet titled "Demo…" and never to the real sheet's id, then reads it back the way the ingest does and compares every cell. 6 tests, no network. The sheet exists, is shared with the service account as Editor, and was filled on 16 Dec (17 tabs). **Done.**
    - 11c. The same ingest and job load it into `demo_bronze` / `demo_silver` / `demo_gold` (the bundle runs the job a second time with different schemas). The silver data tests, balance check and gold tests must pass on it.
 12. Final check and wrap-up: record the Genie gate as a tie (53 vs 52), the main finding (the semantic layer raised Genie from 31 to 52), and the open items that move to Phase 4 and later.
 

@@ -678,6 +678,54 @@ git commit -m "feat(demo): add fake workbook generator with the real sheet's mes
 - tests run it through the real silver and gold code: no errors, balances add up"
 ```
 
+## Step 11b: the fake workbook in a real Google Sheet (`demo/write_sheet.py`)
+
+Step 11a made the workbook as data on a laptop. This step puts it into a Google Sheet, so the demo starts where the real data starts and a visitor can open the messy source themselves. Step 11c then pulls it with the same ingest as the real sheet.
+
+How it writes:
+
+- **Typed cells.** Each cell is sent with its type (`stringValue`, `numberValue`, `formulaValue`), not as text for Google to interpret. Typed into a sheet, "13/1" would become a real date and lose the mess the demo is meant to show; sent as a string, it stays text. Serial numbers in the Date column get a `d/m/yyyy` format, so they look like dates.
+- **Every tab rebuilt in one batch.** A spreadsheet must always keep one tab, so a placeholder tab holds the place while the old tabs are deleted and the new ones are added in order; then the placeholder goes. One `batchUpdate` is atomic, so a failure leaves the sheet as it was. Running the script again rebuilds it from scratch.
+- **Two locks against overwriting the real tracker.** The script stops unless the target sheet's title starts with "Demo" and its id isn't `SHEET_ID`. Separately, Google only lets the service account change sheets shared with it as Editor; the real sheet is shared as Viewer.
+- **An About tab first.** A visitor opening the sheet first reads what it is (every row made up, by code, with the real sheet's habits and mess), what it's for (the public demo, same pipeline as the real tracker), how to read it (one tab per month; no tab = no data, not S$0) and not to edit it. Silver skips it: only tabs named like `11/26` are read.
+- **Read back and compared.** After writing, it pulls the sheet with the ingest's own `fetch_snapshot` and compares every value and formula with the generator (numbers within a cent, because Google computes the formulas without the generator's rounding). Only positions are printed, never values.
+
+The sheet itself was created on 16 Dec 2026 in my Google Drive, named `Demo money tracker (synthetic)` and shared with the service account as Editor (link sharing still Restricted). Its id goes in `.env`, never in the repo.
+
+Checked: 6 tests without a network. Every tab's requests carry exactly the generator's formulas and values; text dates stay text; the About tab comes first and the month-tab pattern skips it; the rebuild requests come in the right order; the target check refuses the real id and a non-demo title; the read-back check passes a cent of rounding and catches a changed formula, a missing row and a wrong tab order. First real run on 16 Dec 2026, with a new key for the service account (the original key file was gone; the old key stays active for GitHub). Checked afterwards through Google Drive: 17 tabs in the generator's order (About, 14 months newest first, EMPTY2, EMPTY), the About text, the three column layouts, typed dates, opening balances and running balances as expected. Link sharing is still Restricted until the demo goes public.
+
+Test (PowerShell, in the project folder):
+
+```powershell
+uv run pytest tests/demo/test_write_sheet.py
+```
+
+Expect 6 passed. Then the real run, once (the sheet already exists and is shared): put `DEMO_SHEET_ID` and `GOOGLE_SA_JSON` in `.env` (see `.env.example`), then:
+
+```powershell
+uv run python -m analyst_agent.demo.write_sheet --seed 7
+```
+
+Expect `Wrote 17 tabs, … rows (seed 7)` (About + 14 months + 2 templates) and `Read back: every tab, value and formula matches the generator`. For visitors, set the sheet's link sharing to "Anyone with the link: Viewer".
+
+Commit, short version:
+
+```
+git add src/analyst_agent/demo tests/demo docs .env.example
+git commit -m "feat(demo): write the fake workbook to a google sheet and check it"
+```
+
+Commit with a body:
+
+```
+git add src/analyst_agent/demo tests/demo docs .env.example
+git commit -m "feat(demo): write the fake workbook to a google sheet and check it" -m "- typed cells keep text dates as text and formulas as formulas
+- rebuilds every tab in one atomic batch; safe to re-run
+- refuses any sheet not titled Demo, and the real sheet's id
+- an About tab first says the data is made up and what it's for
+- reads the sheet back with fetch_snapshot and compares every cell"
+```
+
 ## Open items
 
 - **Read-only identity:** `run_sql` uses my own login; the guardrail is the SQL parser only.
@@ -711,6 +759,10 @@ git commit -m "feat(demo): add fake workbook generator with the real sheet's mes
 - **Random seed:** the starting point of a random-number generator. The same seed always gives the same "random" workbook, so tests and the demo are repeatable; a different seed gives a different but similar one.
 - **Poisson count:** how many times something happens in a day when it happens at a steady average rate (2.8 food purchases a day means some days 1, some days 5). Used to draw purchases per day.
 - **Monkeypatch:** temporarily replacing a value during a test (here the row-by-row rules), then putting it back.
+- **Scope vs sharing (Google):** the scope says what *kind* of access a credential asks for (read sheets, or edit them); Drive sharing says *which* files it gets. The writer asks for edit, but can only touch sheets shared with the service account as Editor.
+- **Typed values vs user-entered text:** sending "13/1" as a string keeps it text; typing it into a sheet makes Google guess it's a date. The writer sends every cell typed.
+- **Atomic batch:** a group of changes that all happen or none do, so a failure halfway can't leave a half-built sheet.
+- **Round-trip check:** write something, read it back the way the next step will, and compare. It catches what the writer and reader disagree on.
 - **Reference query:** the trusted SQL for a golden question; its result is the expected answer.
 - **Independent check:** computing the same answer by a different route (here silver instead of gold, separately written SQL); agreement means both are probably right, disagreement means one has a bug.
 - **Testing the test:** feeding a check a case it must fail, to prove it can fail.
