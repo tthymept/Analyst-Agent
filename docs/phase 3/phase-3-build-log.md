@@ -834,6 +834,30 @@ git commit -m "feat(ingest): pull the demo sheet with --dataset demo" -m "- --da
 - without the option the real ingest is unchanged"
 ```
 
+### 11c-4: demo schemas, a secret, and the nightly run (`setup/02_create_demo_schemas.sql`, `ingest.yml`)
+
+- **Schemas, once:** `setup/02_create_demo_schemas.sql` creates `demo_bronze`, `demo_silver`, `demo_gold` and the Volume `demo_bronze.raw` (where the ingest drops the demo's JSON files). `IF NOT EXISTS`, so running it twice is harmless.
+- **Secret:** `DEMO_SHEET_ID` in GitHub Secrets, so the workflow knows the demo sheet without the id being in the public repo.
+- **Nightly workflow:** two steps after the real ones: `ingest-sheet --dataset demo`, then `bundle run sheet_pipeline --params dataset=demo`. The demo goes second, so a demo problem never holds up the real tables.
+
+Order matters: the schemas and the secret must exist before this workflow is pushed, or the next nightly run fails at the demo steps.
+
+Commit, short version:
+
+```
+git add setup .github docs
+git commit -m "feat(ingest): run the demo sheet nightly into demo schemas"
+```
+
+Commit with a body:
+
+```
+git add setup .github docs
+git commit -m "feat(ingest): run the demo sheet nightly into demo schemas" -m "- setup/02 creates demo_bronze, demo_silver, demo_gold and the demo Volume
+- ingest workflow pulls the demo sheet and runs the job with dataset=demo
+- demo runs after the real data, so it never holds up my tables"
+```
+
 ## Open items
 
 - **Read-only identity:** `run_sql` uses my own login; the guardrail is the SQL parser only.

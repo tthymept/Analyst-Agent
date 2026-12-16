@@ -1,4 +1,5 @@
-# Daily: pull the Google Sheet -> upload a raw snapshot to the Volume -> run the sheet_pipeline job (bronze -> silver).
+# Daily: pull the Google Sheet -> upload a raw snapshot to the Volume -> run the sheet_pipeline job (bronze -> silver -> gold).
+# Then the same for the synthetic demo sheet, into the demo_* schemas (Phase 3 step 11c).
 # Public repo: never print amounts or rows here; workflow logs are visible to everyone.
 name: ingest
 
@@ -17,6 +18,7 @@ jobs:
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
       GOOGLE_SA_JSON: ${{ secrets.GOOGLE_SA_JSON }}
       SHEET_ID: ${{ secrets.SHEET_ID }}
+      DEMO_SHEET_ID: ${{ secrets.DEMO_SHEET_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6   # installs uv; Python comes from .python-version
@@ -24,5 +26,10 @@ jobs:
       - name: Pull sheet and upload snapshot
         run: uv run ingest-sheet
       - uses: databricks/setup-cli@main
-      - name: Load new snapshots into bronze, then rebuild silver
+      - name: Load new snapshots into bronze, then rebuild silver and gold
         run: databricks bundle run sheet_pipeline -t dev
+      # Demo after the real data, so a demo problem never holds up my own tables.
+      - name: Pull demo sheet and upload snapshot
+        run: uv run ingest-sheet --dataset demo
+      - name: Rebuild the demo tables (demo_bronze -> demo_silver -> demo_gold)
+        run: databricks bundle run sheet_pipeline -t dev --params dataset=demo
