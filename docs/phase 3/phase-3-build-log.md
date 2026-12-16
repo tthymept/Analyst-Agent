@@ -726,6 +726,41 @@ git commit -m "feat(demo): write the fake workbook to a google sheet and check i
 - reads the sheet back with fetch_snapshot and compares every cell"
 ```
 
+## Step 11c: the demo through the real pipeline
+
+The demo sheet goes through the same code into its own schemas, next to the real ones in the `workspace` catalog: `demo_bronze`, `demo_silver`, `demo_gold`. Same code, different tables; the two never mix. (A separate catalog would be a cleaner split; not checked whether Free Edition allows one, so schemas for now.) Four small steps: the switch (11c-1), the notebooks and job (11c-2), the ingest (11c-3), the first run (11c-4).
+
+### 11c-1: the `row_rules` switch (`transform/silver_transactions.py`)
+
+`rules.py` has two kinds of rules. Most are patterns ("an item starting with *Tuition* is a one-off") and fit any sheet. Three are lists by tab and row (`ONE_OFF_ROWS`, `REIMBURSABLE_ROWS`, `KNOWN_BALANCE_DRIFT`): facts about specific rows of the real sheet. The demo has tabs with the same names, so those lists would flag unrelated demo rows.
+
+`build_silver`, `balance_check` and `data_tests` now take `row_rules: bool = True`. The default keeps the real pipeline exactly as it was; the demo job will pass `False`. The step 11a tests used a monkeypatch to empty the lists; they now use the switch, and one new test shows why it's needed: with the real rules on, more demo rows get flagged as one-offs or work money.
+
+Test:
+
+```powershell
+uv run pytest
+```
+
+Expect 77 passed (70 before, 6 for step 11b, 1 new).
+
+Commit, short version:
+
+```
+git add src/analyst_agent/transform tests/demo docs
+git commit -m "feat(silver): add row_rules switch so the demo skips real-sheet rows"
+```
+
+Commit with a body:
+
+```
+git add src/analyst_agent/transform tests/demo docs
+git commit -m "feat(silver): add row_rules switch so the demo skips real-sheet rows" -m "- build_silver, balance_check and data_tests take row_rules (default on)
+- rules listed by tab and row describe the real sheet only
+- demo tests use the switch instead of a monkeypatch
+- new test: the real rules would misfire on the demo's same-named tabs"
+```
+
 ## Open items
 
 - **Read-only identity:** `run_sql` uses my own login; the guardrail is the SQL parser only.
@@ -762,6 +797,8 @@ git commit -m "feat(demo): write the fake workbook to a google sheet and check i
 - **Scope vs sharing (Google):** the scope says what *kind* of access a credential asks for (read sheets, or edit them); Drive sharing says *which* files it gets. The writer asks for edit, but can only touch sheets shared with the service account as Editor.
 - **Typed values vs user-entered text:** sending "13/1" as a string keeps it text; typing it into a sheet makes Google guess it's a date. The writer sends every cell typed.
 - **Atomic batch:** a group of changes that all happen or none do, so a failure halfway can't leave a half-built sheet.
+- **Catalog → schema → table:** Databricks' three levels of names, like folders. `workspace.gold.monthly_summary` and `workspace.demo_gold.monthly_summary` are different tables built by the same code.
+- **Switch with a safe default (`row_rules=True`):** a new option whose default keeps the old behaviour, so existing callers don't change and only the new caller (the demo) opts out.
 - **Round-trip check:** write something, read it back the way the next step will, and compare. It catches what the writer and reader disagree on.
 - **Reference query:** the trusted SQL for a golden question; its result is the expected answer.
 - **Independent check:** computing the same answer by a different route (here silver instead of gold, separately written SQL); agreement means both are probably right, disagreement means one has a bug.

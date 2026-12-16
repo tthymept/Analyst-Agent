@@ -214,11 +214,11 @@ def fix_categories(df: DataFrame) -> DataFrame:
     return df.withColumn("category", category).drop("voted_category")
 
 
-def flag_one_offs(df: DataFrame, exclusions: DataFrame) -> DataFrame:
+def flag_one_offs(df: DataFrame, exclusions: DataFrame, row_rules: bool = True) -> DataFrame:
     """Issues 11, 12: `is_one_off` from explicit rules; `excluded_in_sheet` from the sheet's formulas."""
     pattern = "|".join(f"({p})" for p in rules.ONE_OFF_PATTERNS)
     one_off = F.coalesce(F.col("item_clean").rlike(pattern), F.lit(False))
-    for tab, rows in rules.ONE_OFF_ROWS.items():
+    for tab, rows in (rules.ONE_OFF_ROWS if row_rules else {}).items():
         one_off = one_off | ((F.col("tab") == tab) & F.col("row_num").isin(rows))
     flagged = exclusions.withColumn("excluded_in_sheet", F.lit(True))
     return (
@@ -228,10 +228,10 @@ def flag_one_offs(df: DataFrame, exclusions: DataFrame) -> DataFrame:
     )
 
 
-def flag_reimbursable(df: DataFrame) -> DataFrame:
+def flag_reimbursable(df: DataFrame, row_rules: bool = True) -> DataFrame:
     """Work money I pay out and get back, listed by row in rules.py or marked in the Note column."""
     marked = F.lower(F.coalesce(F.col("note"), F.lit(""))).rlike(rules.REIMBURSABLE_NOTE_PATTERN)
-    for tab, rows in rules.REIMBURSABLE_ROWS.items():
+    for tab, rows in (rules.REIMBURSABLE_ROWS if row_rules else {}).items():
         marked = marked | ((F.col("tab") == tab) & F.col("row_num").isin(rows))
     return df.withColumn("is_reimbursable", marked)
 
@@ -250,14 +250,19 @@ def study_terms(df: DataFrame) -> DataFrame:
     )
 
 
-def build_silver(bronze: DataFrame) -> DataFrame:
+def build_silver(bronze: DataFrame, row_rules: bool = True) -> DataFrame:
+    """Bronze rows -> one cleaned row per money movement.
+
+    row_rules: apply the rules that rules.py lists by tab and row (one-offs, work money). They describe
+    the real sheet only; the demo sheet (Phase 3 step 11) has tabs with the same names, so it turns them off.
+    """
     rows = named_columns(month_tabs(latest_snapshot(bronze)))
     rows = resolve_dates(rows)
     exclusions = sheet_exclusions(rows)
 
     txns = to_transactions(clean_items(rows))
-    txns = flag_one_offs(fix_categories(txns), exclusions)
-    txns = study_terms(flag_reimbursable(txns))
+    txns = flag_one_offs(fix_categories(txns), exclusions, row_rules)
+    txns = study_terms(flag_reimbursable(txns, row_rules))
 
     txn_id = F.sha2(F.concat_ws("|", "tab", "row_num", "direction", "item", F.col("amount_sgd").cast("string")), 256)
     return txns.select(
@@ -289,13 +294,13 @@ def build_silver(bronze: DataFrame) -> DataFrame:
 
 # ---------------------------------------------------------------------------- balance check
 
-def balance_check(silver: DataFrame) -> DataFrame:
+def balance_check(silver: DataFrame, row_rules: bool = True) -> DataFrame:
     """Phase 1 gate: recompute each tab's closing balance from its transactions and compare it with the
     sheet's own Remaining column. One row per tab.
 
     The opening balance is taken from the tab's first row (its sheet balance minus that row's own money),
     so tabs that start with a "Start" row and tabs that don't are handled the same way. Tabs without a
-    Remaining column (8/25) get no check.
+    Remaining column (8/25) get no check. row_rules=False (the demo) expects no known formula errors.
     """
     signed = F.when(F.col("direction") == "in", F.col("amount_sgd")).otherwise(-F.col("amount_sgd"))
     rows = silver.groupBy("source_tab", "source_row").agg(
@@ -309,7 +314,8 @@ def balance_check(silver: DataFrame) -> DataFrame:
         F.max_by(F.struct("running_net", "sheet_balance"),
                  F.when(F.col("sheet_balance").isNotNull(), F.col("source_row"))).alias("last"),
     )
-    known = [(tab, float(drift), reason) for tab, (drift, reason) in rules.KNOWN_BALANCE_DRIFT.items()]
+    drifts = rules.KNOWN_BALANCE_DRIFT if row_rules else {}
+    known = [(tab, float(drift), reason) for tab, (drift, reason) in drifts.items()]
     known_df = silver.sparkSession.createDataFrame(known, "source_tab string, known_drift double, known_reason string")
 
     drift = F.round(F.col("sheet_close") - F.col("recomputed_close"), 2)
@@ -329,7 +335,7 @@ def balance_check(silver: DataFrame) -> DataFrame:
 
 # ---------------------------------------------------------------------------- data tests
 
-def data_tests(silver: DataFrame) -> dict[str, dict]:
+def data_tests(silver: DataFrame, row_rules: bool = True) -> dict[str, dict]:
     """Returns {test_name: {"severity": "error"|"warn", "failures": n}}. Errors stop the job."""
     tab_start = F.to_date(F.concat(F.lit("20"), F.split("source_tab", "/")[1], F.lit("-"),
                                    F.lpad(F.split("source_tab", "/")[0], 2, "0"), F.lit("-01")))
@@ -348,7 +354,7 @@ def data_tests(silver: DataFrame) -> dict[str, dict]:
         *[F.sum(F.when(cond, 1).otherwise(0)).alias(name) for name, (_, cond) in checks.items()],
         (F.count("*") - F.countDistinct("txn_id")).alias("txn_id_duplicated"),
     ).first().asDict()
-    counts["balance_unexplained"] = balance_check(silver).filter(F.col("explained") == False).count()  # noqa: E712
+    counts["balance_unexplained"] = balance_check(silver, row_rules).filter(F.col("explained") == False).count()  # noqa: E712
 
     severities = {name: sev for name, (sev, _) in checks.items()} | {"txn_id_duplicated": "error",
                                                                      "balance_unexplained": "warn"}

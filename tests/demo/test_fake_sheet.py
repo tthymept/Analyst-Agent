@@ -7,7 +7,6 @@ import json
 import pytest
 
 from analyst_agent.demo.fake_sheet import LAYOUTS, make_workbook
-from analyst_agent.transform import rules
 from analyst_agent.transform.gold import daily_living_spend, dim_date, fact_transaction, gold_tests, monthly_summary
 from analyst_agent.transform.silver_transactions import balance_check, build_silver, data_tests
 
@@ -30,17 +29,18 @@ def bronze_rows(book: dict) -> list[tuple]:
 
 
 @pytest.fixture(scope="module")
-def silver(spark):
-    # The real sheet's row-by-row rules (work money, one-offs and formula errors listed by tab and row)
+def bronze(spark):
+    return spark.createDataFrame(bronze_rows(make_workbook(seed=7)), BRONZE)
+
+
+@pytest.fixture(scope="module")
+def silver(bronze):
+    # row_rules=False: the real sheet's rules listed by tab and row (work money, one-offs, formula errors)
     # would hit unrelated rows in the demo's tabs of the same name. The demo needs none of them: work money
-    # is marked in the Note column and the balance formulas are right. Step 11c turns them off for the demo job.
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(rules, "REIMBURSABLE_ROWS", {})
-        mp.setattr(rules, "ONE_OFF_ROWS", {})
-        mp.setattr(rules, "KNOWN_BALANCE_DRIFT", {})
-        df = build_silver(spark.createDataFrame(bronze_rows(make_workbook(seed=7)), BRONZE)).cache()
-        df.count()
-        yield df
+    # is marked in the Note column and the balance formulas are right.
+    df = build_silver(bronze, row_rules=False).cache()
+    df.count()
+    return df
 
 
 def test_same_seed_same_workbook():
@@ -62,11 +62,11 @@ def test_looks_like_the_real_workbook():
 
 
 def test_real_pipeline_cleans_it(silver):
-    results = data_tests(silver)
+    results = data_tests(silver, row_rules=False)
     errors = {k: v for k, v in results.items() if v["severity"] == "error" and v["failures"]}
     assert errors == {}
     assert results["balance_unexplained"]["failures"] == 0             # every Remaining formula adds up
-    checked = balance_check(silver).filter("drift IS NOT NULL").count()
+    checked = balance_check(silver, row_rules=False).filter("drift IS NOT NULL").count()
     assert checked == 13                                                # every tab but the first has Remaining
 
 
@@ -94,6 +94,14 @@ def test_spending_has_the_real_shape(silver):
         "avg(CASE WHEN dayofweek(txn_date) IN (4, 5) THEN count END) AS midweek").first()
     assert 3.0 < per_day.all_days < 4.6                                 # real: about 3.8 a day
     assert per_day.weekend > per_day.midweek
+
+
+def test_real_sheet_rules_would_misfire_on_the_demo(bronze, silver):
+    # Why the switch exists: with the real sheet's row rules on, rows in the demo's same-named tabs get
+    # flagged as one-offs or work money although nothing in them says so.
+    real_rules = build_silver(bronze)
+    flagged = lambda df: df.filter("is_one_off OR is_reimbursable").count()
+    assert flagged(real_rules) > flagged(silver)
 
 
 def test_gold_tables_agree(silver):
