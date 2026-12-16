@@ -95,10 +95,61 @@ git commit -m "fix(demo): show the reason in token check, never the workspace ur
 - read-level scopes can't POST, so they can't ask a model"
 ```
 
+## Step 2: the backend switch (`agent/duckdb_backend.py`, `agent/tools.py`)
+
+The public website can't use the SQL warehouse (it would need a token that reads data, and visitors would use up my compute). So the agent learns a second place to run its queries: **DuckDB**, a database engine that runs inside the Python process, on Parquet copies of the demo gold tables.
+
+```
+the model writes Databricks SQL
+   -> check_sql (unchanged: one SELECT, gold tables only, LIMIT 200)
+   -> ANALYST_BACKEND=databricks (default): the SQL warehouse, as before
+   -> ANALYST_BACKEND=duckdb: sqlglot translates it to DuckDB SQL -> DuckDB on Parquet (ANALYST_DUCKDB_DIR)
+```
+
+- **The agent and the semantic layer don't change.** The model keeps writing Databricks SQL; only the place it runs changes. One prompt, one set of rules, one set of evals.
+- **Translation with `sqlglot`:** the same library that parses the SQL for the guardrails also rewrites it from the Databricks dialect to DuckDB's (`COLLECT_SET`, date functions, `DATE'...'` literals). Table names lose `workspace.gold.`, which `check_sql` has already verified.
+- **Same result shape:** every value comes back as a string, like the Databricks API, so the agent sees one format.
+- **Locked down:** the tables are copied into memory, then DuckDB's file access is switched off and its settings locked. A query can't read another file, load an extension, or switch access back on, even if it got past `check_sql`.
+- **A timeout** (30 s) by interrupting the query from a timer, since DuckDB has none of its own.
+
+**The proof that it gives the same answers:** a test builds gold from the fake workbook with the real Spark code, saves it as Parquet, and runs all 55 golden reference queries that have SQL plus the semantic layer's examples (57 queries) twice: on Spark SQL, standing in for Databricks, and on DuckDB through the backend. Every result matches (numbers to 6 significant digits, lists as sets, order kept only when the query has `ORDER BY`). 56 of the 57 return rows, so the match means something; the empty one is q08, empty on the real data too.
+
+Checked: 60 tests (57 query pairs, file access refused after loading, the switch and its guardrails, a clear error when the data is missing). The first version took 8 minutes because every Spark query recomputed the pipeline; computing gold once brought it to about 1 minute. **Not yet run on the real `demo_gold`:** that needs the export (step 7).
+
+Test:
+
+```powershell
+uv run pytest tests/agent/test_duckdb_backend.py
+```
+
+Expect 60 passed (about 1 minute). The whole suite is now about 2.5 minutes.
+
+Commit, short version:
+
+```
+git add pyproject.toml uv.lock src/analyst_agent/agent tests/agent docs
+git commit -m "feat(agent): add duckdb backend that runs the same guarded sql"
+```
+
+Commit with a body:
+
+```
+git add pyproject.toml uv.lock src/analyst_agent/agent tests/agent docs
+git commit -m "feat(agent): add duckdb backend that runs the same guarded sql" -m "- ANALYST_BACKEND=duckdb runs check_sql'd queries on parquet, translated by sqlglot
+- tables copied into memory, then file access off and settings locked
+- 57 golden and example queries give the same results on spark and duckdb"
+```
+
 ## Concepts
 
 - **Least privilege:** give each credential only what its job needs. The public site's job is asking the model, so its token can do nothing else; if it leaks, that's all it can do.
 - **Token scopes:** the list of API areas a Databricks token may call (`sql`, `jobs`, `model-serving-inference`, …). A call outside them is refused before it runs.
 - **Auto-scoping:** Databricks watched which APIs my token used for 30 days, then limited it to those. Why it can't list apps now.
 - **Proving a negative:** to show a token *can't* do something, try it and check the refusal is about permission, not an unrelated error.
+- **DuckDB:** a database engine that runs inside your Python program (no server), fast on files like Parquet.
+- **Parquet:** a column-based file format for tables; small, typed, and readable by Spark, DuckDB and pandas alike.
+- **SQL dialect / transpiling:** Databricks and DuckDB speak slightly different SQL; `sqlglot` rewrites one into the other.
+- **Backend switch:** one setting (`ANALYST_BACKEND`) picks where the same code runs, so the public site and the private app share everything else.
+- **Equivalence test:** run the same inputs through two implementations and require the same outputs; here 57 queries on Spark vs DuckDB.
+- **Defence in depth:** a second lock behind the first: even if a query got past `check_sql`, DuckDB itself can't open files.
 - **Databricks Apps:** a web app hosted inside the workspace, behind the Databricks login, with its own identity (a *service principal*). Free Edition: up to 3, each stops after 24 h.

@@ -16,7 +16,7 @@ Layout: `src/analyst_agent/` (all logic), `databricks/` (notebooks, job and dash
 ## Commands
 
 ```powershell
-uv run pytest                                  # all tests (~1.5 min, local Spark + agent tests)
+uv run pytest                                  # all tests (~2.5 min, local Spark + agent tests)
 uv run ask "How much did I spend in March 2026?"   # the analyst agent (add --sql to see its queries)
 uv run eval                                    # score the agent on evals/golden.yml (~6 min; --only q01,q05)
 uv run eval --genie                            # score the Genie space the same way (~20 min, paced)
@@ -35,7 +35,7 @@ A `git push` to `main` runs the tests, then `databricks bundle deploy`. The nigh
 - **Business rules live in `src/analyst_agent/transform/rules.py`.** Change a rule there first, not inside the transform code.
 - **Living spend is defined once**, in `gold.py` (`is_living_spend`, `is_payback`, `living_amount`). Everything downstream reads it from gold; nothing rebuilds the rule.
 - The dashboard and the agent read **only from `gold`**.
-- The agent: `semantic/money.yml` (meaning) → `agent/tools.py` (tools, SQL guardrails) → `agent/loop.py` (tool-calling loop, model behind one `chat` function).
+- The agent: `semantic/money.yml` (meaning) → `agent/tools.py` (tools, SQL guardrails) → `agent/loop.py` (tool-calling loop, model behind one `chat` function). Queries run on Databricks, or with `ANALYST_BACKEND=duckdb` on Parquet (`agent/duckdb_backend.py`), always after `check_sql`.
 
 ## Non-negotiable rules
 

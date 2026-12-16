@@ -98,6 +98,14 @@ def _warehouse_id() -> str:
     raise RuntimeError(f"No SQL warehouse named '{WAREHOUSE_NAME}'. Set DATABRICKS_WAREHOUSE_ID.")
 
 
+def backend() -> str:
+    """Where queries run: `databricks` (the SQL warehouse, default) or `duckdb` (Parquet files, Phase 4)."""
+    name = os.environ.get("ANALYST_BACKEND", "databricks")
+    if name not in ("databricks", "duckdb"):
+        raise ValueError(f"ANALYST_BACKEND must be databricks or duckdb, got {name!r}")
+    return name
+
+
 def run_sql(sql: str, dataset_name: str = "money") -> dict:
     """Run one guarded SELECT. Returns {sql, columns, rows, truncated} or {sql, error}: errors are for the LLM."""
     dataset = load_dataset(dataset_name)
@@ -105,6 +113,11 @@ def run_sql(sql: str, dataset_name: str = "money") -> dict:
         safe = check_sql(sql, dataset)
     except SqlRejected as e:
         return {"sql": sql, "error": str(e)}
+
+    if backend() == "duckdb":
+        from analyst_agent.agent import duckdb_backend
+        return {"sql": safe, **duckdb_backend.run(safe, dataset, os.environ.get("ANALYST_DUCKDB_DIR"),
+                                                  MAX_ROWS, float(TIMEOUT.rstrip("s")))}
 
     r = _client().statement_execution.execute_statement(
         statement=safe, warehouse_id=_warehouse_id(), catalog=dataset["catalog"], schema=dataset["schema"],

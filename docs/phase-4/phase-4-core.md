@@ -1,6 +1,6 @@
 # Phase 4: public demo
 
-Status (16 Dec 2026): step 1 (access check) done. Databricks Apps are available on Free Edition (up to 3, each stops after 24 h), and a token with only `model-serving-inference` at Full access can ask the model and was refused on all 7 other checks. Next: step 2, the backend switch. Full details: `phase-4-build-log.md` in this folder.
+Status (16 Dec 2026): steps 1–2 done. Databricks Apps are available on Free Edition (up to 3, each stops after 24 h), and a token with only `model-serving-inference` at Full access can ask the model and was refused on all 7 other checks. The agent can now run its SQL on DuckDB over Parquet with the same guardrails; 57 reference queries give the same results as on Spark. Next: step 3. Full details: `phase-4-build-log.md` in this folder.
 
 ## What Phase 4 builds
 
@@ -23,7 +23,7 @@ Built one step at a time: Claude builds and explains, I test, then say "next".
 1. Access check: can Free Edition run Databricks Apps (how many, does it stop by itself)? Can a token be limited to the model? `demo/check_token.py` proves a token reaches the model and nothing else. **Done.**
    - 1a. Findings and the token check script. **Done.**
    - 1b. Four 1-day test tokens: Read-level scopes can't send the POST that asks a model; `model-serving-inference` at Full access alone passes all 8 checks. Errors now show the reason, never the workspace URL (5 tests). **Done.**
-2. Backend switch: `ANALYST_BACKEND=databricks|duckdb`; DuckDB on Parquet, each query translated with `sqlglot` after the same guardrails.
+2. Backend switch: `ANALYST_BACKEND=databricks|duckdb`; DuckDB on Parquet, each query translated with `sqlglot` after the same guardrails, file access off after loading. 57 golden and example queries match Spark (60 tests). **Done.**
 3. Fuller agent result: rows, timings, errors in `Answer`; a check that every number in the answer comes from a query result.
 4. The app: chat, example questions, a chart from the result's shape, "How I got this", "synthetic data" and "data as of" labels, usage limits.
 5. Dashboard page in the app.
