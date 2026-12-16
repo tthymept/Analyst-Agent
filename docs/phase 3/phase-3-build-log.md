@@ -629,6 +629,55 @@ git commit -m "feat(genie): teach genie the semantic layer, 52 vs agent 53" -m "
 - the agent passes the gate by one question, effectively a tie; the semantic layer did most of the work"
 ```
 
+## Step 11a: a fake workbook (`demo/fake_sheet.py`)
+
+The public demo needs data anyone may see. Instead of fake gold tables, this makes a fake **Google Sheet**: the input, with all its mess. The real pipeline then has to clean it, so the demo proves the pipeline and not a shortcut around it.
+
+It copies how the real sheet *behaves*, not what's in it.
+
+| Copied from the real sheet (counts and shares, rounded) | Made up |
+| --- | --- |
+| Purchases per day by category, busier weekends, regular bills (laundry, air-con, haircut) | Every item name and price (generic Singapore student prices) |
+| How often the same few items are bought, and how often they're spelled differently | People's names (paybacks) |
+| The mess: text dates, swapped day and month, wrong categories, sums typed as formulas, a nameless purchase, notes | The allowance, tuition and hall fee amounts |
+| Rare rows per tab: corrections, paybacks, interest and cashback, split bills, work money paid and paid back | The exact days of each tab: moved by up to 3 days at random, so travel dates aren't given away |
+| The three column layouts (header typos included), a Total row that subtracts rows by hand, the latest tab's formulas filled down in advance, and the blank templates | |
+
+`make_workbook(seed)` returns exactly what the ingest's `fetch_snapshot` returns (`raw`, `formatted` and `formula` grids per tab), so nothing downstream knows it's fake. Step 11b writes it to a real Google Sheet.
+
+What would have gone wrong:
+
+- **The real sheet's row-by-row rules hit the demo.** `rules.py` lists work money, one-offs and formula errors by tab and row ("10/25 row 7"). The demo has tabs with the same names, so those rules would flag random demo rows, and the balance check would expect formula errors that aren't there. The demo needs none of them: its work money is marked in the Note column and its formulas are right. The tests turn them off; step 11c does the same for the demo job.
+- **The first tab mustn't start with money in.** The pipeline reads a tab's first row as the carried-over balance if it's money in. The real first tab starts with a purchase, so the fake one does too.
+- **Family money came in too often** on the first try (16–17 rows against the real 10). Tuition and hall money now arrive as one transfer and the allowance is a little bigger: 10–11.
+
+Checked: 6 new tests run the fake workbook through the real `build_silver`, `data_tests`, `balance_check` and the gold functions. No data-test errors; every tab's balance adds up; every kind of mess appears and gets cleaned; the gold tables agree; June and December stay "no data". Four seeds (1, 2, 3, 7) were compared with the real sheet's counts: rows, food share, purchases per day, family money, paybacks, work money and categories fixed by the vote all land near the real values. Swapped dates vary most (0–10 rows a seed).
+
+Test (PowerShell, in the project folder):
+
+```powershell
+uv run pytest tests/demo
+uv run python -m analyst_agent.demo.fake_sheet --seed 7 --out data/demo/fake_sheet.json
+```
+
+Expect 6 passed (about a minute), then a JSON file with 16 tabs. `data/` is git-ignored, so the file stays local.
+
+Commit, short version:
+
+```
+git add src/analyst_agent/demo tests/demo docs
+git commit -m "feat(demo): add fake workbook generator with the real sheet's mess"
+```
+
+Commit with a body:
+
+```
+git add src/analyst_agent/demo tests/demo docs
+git commit -m "feat(demo): add fake workbook generator with the real sheet's mess" -m "- make_workbook(seed) returns the same snapshot shape as the ingest
+- spending rhythm and mess rates rounded from the real sheet; items, names, prices and dates made up
+- tests run it through the real silver and gold code: no errors, balances add up"
+```
+
 ## Open items
 
 - **Read-only identity:** `run_sql` uses my own login; the guardrail is the SQL parser only.
@@ -658,6 +707,10 @@ git commit -m "feat(genie): teach genie the semantic layer, 52 vs agent 53" -m "
 - **Eval / golden set:** questions with known correct answers, used to score the agent after every change.
 - **Baseline:** what you compare against (Genie).
 - **Execution accuracy:** whether the answer's numbers match the expected ones, regardless of how the SQL was written.
+- **Synthetic data:** made-up data with the same structure and behaviour as the real data, so it can be shown publicly. Here the *shape* (rates, mess) comes from the real sheet and the *content* (items, prices, names) is invented.
+- **Random seed:** the starting point of a random-number generator. The same seed always gives the same "random" workbook, so tests and the demo are repeatable; a different seed gives a different but similar one.
+- **Poisson count:** how many times something happens in a day when it happens at a steady average rate (2.8 food purchases a day means some days 1, some days 5). Used to draw purchases per day.
+- **Monkeypatch:** temporarily replacing a value during a test (here the row-by-row rules), then putting it back.
 - **Reference query:** the trusted SQL for a golden question; its result is the expected answer.
 - **Independent check:** computing the same answer by a different route (here silver instead of gold, separately written SQL); agreement means both are probably right, disagreement means one has a bug.
 - **Testing the test:** feeding a check a case it must fail, to prove it can fail.
