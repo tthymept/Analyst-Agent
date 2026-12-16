@@ -245,7 +245,7 @@ Each phase ends with something usable and a gate I can check.
 - Step 12 (16 Dec): wrap-up, open items moved to later phases.
 - Done when: the agent beats Genie on the golden question set. ✓ as a tie: 53 vs 52 of 55, within the noise. The main finding: the semantic layer raised Genie from 31 to 52.
 
-**Phase 4: public demo** (planned, from 18 Dec 2026)
+**Phase 4: public demo** (started 16 Dec 2026; steps in `docs/phase-4/phase-4-core.md`)
 
 Goal: anyone can open a link, ask a question in plain English, and see the answer, the SQL behind it and a chart, on synthetic data. I can do the same on my real data, behind my own login. A recruiter can see what it does and how it would help a company.
 
@@ -298,7 +298,8 @@ Done when: a stranger opens the link on a phone, asks 3 questions and sees answe
 - **Read-only identity for the agent:** today `run_sql` runs with my own login, guarded by the SQL parser. A separate identity with SELECT on gold only would be stronger. A Databricks App gets its own identity, so Phase 4 may settle this. Not verified whether Free Edition supports it.
 - **Dashboard rendering:** every widget was accepted by Databricks, but nobody has looked at the money map (Sankey) rendered yet.
 - **Sharing on Free Edition:** whether I can add other users to the workspace. Not verified, and no longer needed: the public website (Phase 4) replaces sharing the workspace.
-- **Databricks Apps on Free Edition:** allowed? How many, and do they stop by themselves? Phase 4 step 1.
+- **Databricks Apps on Free Edition:** allowed: up to 3 apps, each stops by itself 24 h after a start or deploy (Free Edition limits page; the Apps page is in my workspace, 16 Dec). Fine for the private app; not for the always-on public site. Running one is not yet verified (step 8).
+- **A token limited to the model:** the token form offers a `model-serving-inference` scope (query endpoints only). Verified 16 Dec: a token with only `model-serving-inference` at **Full access** asks the model, and `demo/check_token.py` showed it refused on SQL, warehouses, tables, Volumes, jobs, apps and tokens. Read-level scopes can't send the POST a model call needs.
 - **Model allowance under public use:** how many visitor questions a day the Free Edition model allowance takes, and whether hitting it affects anything beyond the model. Not verified; the site's daily limit is set low until measured.
 - **Demo schemas or a demo catalog:** the demo uses separate schemas (`demo_bronze` …) in the `workspace` catalog, which works (16 Dec). Whether Free Edition allows a second catalog is not verified; not needed for now.
 - **Streamlit Community Cloud with uv:** whether it installs from `uv.lock` directly or needs a `requirements.txt` exported by `uv export`. Not verified.
