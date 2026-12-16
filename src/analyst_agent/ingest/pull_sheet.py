@@ -8,9 +8,13 @@ Each tab is fetched three ways, because each answers a different question later:
   formatted -> what you see on screen ("1/10/2026", "S$5.70"): useful to debug date mix-ups
   formula   -> the formulas themselves: shows hand-made rules like =SUM(E2:E147)-E110
 
+Two datasets (Phase 3 step 11c): `ingest-sheet` pulls my real sheet into bronze; `ingest-sheet --dataset demo`
+pulls the synthetic demo sheet into demo_bronze. Same code, separate Volumes and tables.
+
 Environment variables (set as GitHub Secrets, or in a local .env you never commit):
   GOOGLE_SA_JSON    full JSON key of the Google service account
   SHEET_ID          the long id in the sheet URL: docs.google.com/spreadsheets/d/<SHEET_ID>/edit
+  DEMO_SHEET_ID     the same for the demo sheet (only for --dataset demo)
   DATABRICKS_HOST   https://dbc-....cloud.databricks.com
   DATABRICKS_TOKEN  personal access token
   CATALOG           optional, defaults to "workspace"
@@ -18,6 +22,7 @@ Environment variables (set as GitHub Secrets, or in a local .env you never commi
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -27,12 +32,20 @@ from databricks.sdk import WorkspaceClient
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 
+from analyst_agent.datasets import schema
+
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
 RENDERS = {
     "raw": {"valueRenderOption": "UNFORMATTED_VALUE", "dateTimeRenderOption": "SERIAL_NUMBER"},
     "formatted": {"valueRenderOption": "FORMATTED_VALUE"},
     "formula": {"valueRenderOption": "FORMULA"},
 }
+SHEET_ENV = {"real": "SHEET_ID", "demo": "DEMO_SHEET_ID"}  # which sheet each dataset reads
+
+
+def snapshot_folder(catalog: str, dataset: str) -> str:
+    """The Volume folder the bronze notebook loads from: bronze/raw for my sheet, demo_bronze/raw for the demo."""
+    return f"/Volumes/{catalog}/{schema(dataset, 'bronze')}/raw/google_sheets"
 
 
 def fetch_snapshot(sheet_id: str, sa_info: dict) -> dict:
@@ -58,9 +71,9 @@ def fetch_snapshot(sheet_id: str, sa_info: dict) -> dict:
     }
 
 
-def upload_snapshot(snapshot: dict, catalog: str) -> str:
+def upload_snapshot(snapshot: dict, catalog: str, dataset: str = "real") -> str:
     w = WorkspaceClient()  # reads DATABRICKS_HOST / DATABRICKS_TOKEN from the environment
-    folder = f"/Volumes/{catalog}/bronze/raw/google_sheets"
+    folder = snapshot_folder(catalog, dataset)
     stamp = snapshot["snapshot_ts"].replace(":", "").replace("-", "").replace("+0000", "Z")
     path = f"{folder}/snapshot_{stamp}.json"
     w.files.create_directory(folder)  # idempotent, like mkdir -p
@@ -75,11 +88,15 @@ def main() -> None:
         load_dotenv()
     except ImportError:
         pass
+    parser = argparse.ArgumentParser(description="Pull a Google Sheet and upload a raw snapshot to Databricks.")
+    parser.add_argument("--dataset", choices=sorted(SHEET_ENV), default="real")
+    args = parser.parse_args()
+
     sa_info = json.loads(os.environ["GOOGLE_SA_JSON"])
-    snapshot = fetch_snapshot(os.environ["SHEET_ID"], sa_info)
+    snapshot = fetch_snapshot(os.environ[SHEET_ENV[args.dataset]], sa_info)
     n_rows = sum(len(t.get("raw", [])) for t in snapshot["tabs"])
     print(f"Fetched {len(snapshot['tabs'])} tabs, {n_rows} rows from '{snapshot['spreadsheet_title']}'")
-    path = upload_snapshot(snapshot, os.environ.get("CATALOG", "workspace"))
+    path = upload_snapshot(snapshot, os.environ.get("CATALOG", "workspace"), args.dataset)
     print(f"Uploaded {path}")
 
 

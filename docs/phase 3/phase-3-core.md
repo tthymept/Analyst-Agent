@@ -52,8 +52,9 @@ Built one step at a time from step 6 on: Claude builds and explains, I test, the
    - 11c. The same ingest and job load it into `demo_bronze` / `demo_silver` / `demo_gold`, separate schemas next to the real ones (the job runs a second time with a `dataset` parameter). The silver data tests, balance check and gold tests must pass on it.
      - 11c-1. `row_rules` switch in `silver_transactions.py`: the rules listed by tab and row in `rules.py` belong to the real sheet; the demo turns them off. Default on, so the real path is unchanged. Tests use it instead of a monkeypatch; one more test shows the real rules would misfire on the demo. **Done.**
      - 11c-2. Notebooks and job: a `dataset` job parameter (`real` by default / `demo`) picks the schemas and the switch, through `src/analyst_agent/datasets.py`. 5 tests; bundle validates. **Done** (the notebooks are first checked by the nightly run after the push).
-     - 11c-3. Ingest: create the demo schemas and Volume once, `pull_sheet.py` uploads the demo sheet to `demo_bronze`, the nightly workflow runs both.
-     - 11c-4. First demo run (asks first) and checks.
+     - 11c-3. `pull_sheet.py --dataset demo`: reads `DEMO_SHEET_ID`, uploads to the `demo_bronze` Volume. Without the option, nothing changes. 3 tests. **Done.**
+     - 11c-4. Create the demo schemas and Volume once (`setup/02_create_demo_schemas.sql`), add the `DEMO_SHEET_ID` GitHub secret, and the nightly workflow runs the demo after the real data.
+     - 11c-5. First demo run (asks first) and checks.
 12. Final check and wrap-up: record the Genie gate as a tie (53 vs 52), the main finding (the semantic layer raised Genie from 31 to 52), and the open items that move to Phase 4 and later.
 
 Commit status: steps 1–5 in `602447a`. Step 0 (docs) is in the next commit.

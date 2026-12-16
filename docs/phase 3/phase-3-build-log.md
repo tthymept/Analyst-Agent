@@ -803,6 +803,37 @@ git commit -m "feat(pipeline): add dataset parameter for real and demo schemas" 
 - the nightly real run is unchanged"
 ```
 
+### 11c-3: the ingest pulls either sheet (`ingest/pull_sheet.py`)
+
+`uv run ingest-sheet` works as before: it reads `SHEET_ID` and uploads to the Volume in `bronze`. `uv run ingest-sheet --dataset demo` reads `DEMO_SHEET_ID` instead and uploads to the Volume in `demo_bronze`, where the bronze notebook looks when the job runs with `dataset=demo`. The folder comes from `datasets.schema`, so the ingest and the notebook can't disagree. `--dataset` accepts only `real` or `demo`.
+
+Checked: 3 tests without a network (the real folder is unchanged, the demo folder, an unknown name refused); `--help` lists the option. **Not run against Databricks yet:** the `demo_bronze` Volume doesn't exist until 11c-4.
+
+Test:
+
+```powershell
+uv run pytest tests/ingest
+uv run ingest-sheet --help
+```
+
+Expect 3 passed and `--dataset {demo,real}` in the help.
+
+Commit, short version:
+
+```
+git add src/analyst_agent/ingest tests/ingest docs
+git commit -m "feat(ingest): pull the demo sheet with --dataset demo"
+```
+
+Commit with a body:
+
+```
+git add src/analyst_agent/ingest tests/ingest docs
+git commit -m "feat(ingest): pull the demo sheet with --dataset demo" -m "- --dataset demo reads DEMO_SHEET_ID and uploads to the demo_bronze Volume
+- the folder comes from datasets.schema, same as the bronze notebook
+- without the option the real ingest is unchanged"
+```
+
 ## Open items
 
 - **Read-only identity:** `run_sql` uses my own login; the guardrail is the SQL parser only.
