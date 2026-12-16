@@ -1,6 +1,6 @@
 # Phase 4: public demo
 
-Status (16 Dec 2026): steps 1–2 done. Databricks Apps are available on Free Edition (up to 3, each stops after 24 h), and a token with only `model-serving-inference` at Full access can ask the model and was refused on all 7 other checks. The agent can now run its SQL on DuckDB over Parquet with the same guardrails; 57 reference queries give the same results as on Spark. Next: step 3. Full details: `phase-4-build-log.md` in this folder.
+Status (16 Dec 2026): steps 1, 2 and 7a done. Databricks Apps are available on Free Edition (up to 3, each stops after 24 h), and a token with only `model-serving-inference` at Full access can ask the model and was refused on all 7 other checks. The agent can now run its SQL on DuckDB over Parquet with the same guardrails; 57 reference queries give the same results as on Spark. The demo tables are exported as Parquet (`uv run export-demo`) and the agent answers from them with no SQL warehouse. Next: step 3. Full details: `phase-4-build-log.md` in this folder.
 
 ## What Phase 4 builds
 
@@ -28,7 +28,9 @@ Built one step at a time: Claude builds and explains, I test, then say "next".
 4. The app: chat, example questions, a chart from the result's shape, "How I got this", "synthetic data" and "data as of" labels, usage limits.
 5. Dashboard page in the app.
 6. "For companies" page.
-7. Export `demo_gold` as Parquet after the nightly demo run.
+7. Export `demo_gold` as Parquet (moved ahead of step 3, 16 Dec):
+   - 7a. `uv run export-demo`: 4 typed Parquet files and an as-of note in `data/demo_gold/`; demo_gold fixed in code. Run for real; the agent answered from it via DuckDB. **Done.**
+   - 7b. The nightly run publishes the files for the public website (with step 9).
 8. Private app: a Databricks App on real `gold`, its own read-only identity.
 9. Public website on Streamlit Community Cloud, plus a CI check with a fake model.
 10. README and demo GIF.

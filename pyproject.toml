@@ -12,6 +12,7 @@ dependencies = [
     "duckdb>=2.0.1",
     "google-api-python-client>=2.100",
     "google-auth>=2.20",
+    "pyarrow>=26.0.1",
     "python-dotenv>=1.0",
     "pyyaml>=6.0.3",
     "rich>=15.0.0",
@@ -24,6 +25,7 @@ ingest-sheet = "analyst_agent.ingest.pull_sheet:main"
 ask = "analyst_agent.agent.cli:main"
 eval = "analyst_agent.agent.evals:main"
 genie = "analyst_agent.agent.genie:main"
+export-demo = "analyst_agent.demo.export_gold:main"
 
 [build-system]
 requires = ["uv_build>=0.12.11,<0.13.0"]
@@ -31,7 +33,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "pyarrow>=26.0.1",
     "pyspark>=4.1,<4.2",
     "pytest>=9.1.1",
     "streamlit>=1.66.1",

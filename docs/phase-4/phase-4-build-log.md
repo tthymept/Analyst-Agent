@@ -140,6 +140,48 @@ git commit -m "feat(agent): add duckdb backend that runs the same guarded sql" -
 - 57 golden and example queries give the same results on spark and duckdb"
 ```
 
+## Step 7a: export the demo gold tables (`demo/export_gold.py`), done before step 3
+
+Moved ahead of steps 3–6 so the app is built and tried on the real demo data from the start, not on test data.
+
+`uv run export-demo` copies the four `demo_gold` tables out of Databricks into `data/demo_gold/` (git-ignored) as Parquet, plus `export.json`: where from, when, rows per table, and the newest transaction date, for the app's "data as of" label.
+
+- **Demo only, by construction:** the schema is fixed in the code (`datasets.schema("demo", "gold")`), not an option, so no flag or typo can export my real `gold`. A test checks every statement targets `workspace.demo_gold`.
+- **Typed:** the warehouse returns each table in Arrow format (`ARROW_STREAM`) so dates stay dates and numbers stay numbers. Arrow only comes through download links (`EXTERNAL_LINKS`; inline results must be JSON, found by trying). The links are pre-signed and short-lived, so no Databricks token is sent with them. Bigger tables come in several chunks; all are joined.
+- **Waits for a sleeping warehouse** (up to 5 minutes) instead of failing.
+- `pyarrow` moved from the dev tools to the main dependencies, since the export (and later the app) needs it at run time.
+
+Checked: 2 tests without a network (demo_gold only, all 4 tables, two chunks joined, dates kept as dates, the as-of note; the schema isn't a parameter). Run for real on 16 Dec (read-only): 4 tables, about 85 KB, `fact_transaction` 1,390 rows, the same count as the first demo run. Then the agent answered a question from these files with `ANALYST_BACKEND=duckdb`: 2 SQL queries, an answer with the demo's numbers, 11 s, no SQL warehouse involved.
+
+**Not done yet (7b):** the nightly run publishing the files where the public website can fetch them. That changes GitHub, so it comes with the deploy steps.
+
+Test:
+
+```powershell
+uv run pytest tests/demo/test_export_gold.py
+uv run export-demo
+$env:ANALYST_BACKEND = "duckdb"; uv run ask --sql "How much did I spend on food in March 2026?"; Remove-Item Env:ANALYST_BACKEND
+```
+
+Expect 2 passed; `Exported 4 tables from workspace.demo_gold: ...`; then an answer from the demo data (the SQL panel shows the queries).
+
+Commit, short version:
+
+```
+git add pyproject.toml uv.lock src/analyst_agent/demo/export_gold.py tests/demo/test_export_gold.py docs
+git commit -m "feat(demo): export demo gold as parquet for the duckdb backend"
+```
+
+Commit with a body:
+
+```
+git add pyproject.toml uv.lock src/analyst_agent/demo/export_gold.py tests/demo/test_export_gold.py docs
+git commit -m "feat(demo): export demo gold as parquet for the duckdb backend" -m "- uv run export-demo: 4 tables as typed parquet plus export.json (as-of note)
+- demo_gold is fixed in code, so the real gold can't be exported
+- arrow through pre-signed links, chunks joined, waits for a sleeping warehouse
+- agent answered from the export with ANALYST_BACKEND=duckdb"
+```
+
 ## Concepts
 
 - **Least privilege:** give each credential only what its job needs. The public site's job is asking the model, so its token can do nothing else; if it leaks, that's all it can do.
@@ -150,6 +192,9 @@ git commit -m "feat(agent): add duckdb backend that runs the same guarded sql" -
 - **Parquet:** a column-based file format for tables; small, typed, and readable by Spark, DuckDB and pandas alike.
 - **SQL dialect / transpiling:** Databricks and DuckDB speak slightly different SQL; `sqlglot` rewrites one into the other.
 - **Backend switch:** one setting (`ANALYST_BACKEND`) picks where the same code runs, so the public site and the private app share everything else.
+- **Export / snapshot for serving:** copy finished tables out of the warehouse once, then serve many reads from the copy. Fresh as of the last export.
+- **Arrow:** a typed, column-based format for moving tables between programs without converting to text.
+- **Pre-signed link:** a URL that carries its own short-lived permission to download one file; no login needed, and it expires.
 - **Equivalence test:** run the same inputs through two implementations and require the same outputs; here 57 queries on Spark vs DuckDB.
 - **Defence in depth:** a second lock behind the first: even if a query got past `check_sql`, DuckDB itself can't open files.
 - **Databricks Apps:** a web app hosted inside the workspace, behind the Databricks login, with its own identity (a *service principal*). Free Edition: up to 3, each stops after 24 h.
