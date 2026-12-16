@@ -4,18 +4,30 @@
 # MAGIC Reads every snapshot JSON in the Volume that is not yet in `bronze.sheet_rows` and appends it,
 # MAGIC one row per sheet row, with the cells kept as strings exactly as fetched. No cleaning here.
 # MAGIC Re-running is safe: snapshots already loaded are skipped (idempotent).
+# MAGIC `dataset` = `real` (my sheet, `bronze`) or `demo` (the synthetic sheet, `demo_bronze`).
 
 # COMMAND ----------
 
 import json
 import os
+import sys
 
 from pyspark.sql import types as T
 
 dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("dataset", "real")
+dbutils.widgets.text("src_path", "")
 catalog = dbutils.widgets.get("catalog")
-volume_dir = f"/Volumes/{catalog}/bronze/raw/google_sheets"
-target = f"{catalog}.bronze.sheet_rows"
+dataset = dbutils.widgets.get("dataset")
+src_path = dbutils.widgets.get("src_path")
+if src_path and src_path not in sys.path:
+    sys.path.insert(0, src_path)  # the bundle uploads the repo's src/ folder next to this notebook
+
+from analyst_agent.datasets import schema
+
+bronze = schema(dataset, "bronze")
+volume_dir = f"/Volumes/{catalog}/{bronze}/raw/google_sheets"
+target = f"{catalog}.{bronze}.sheet_rows"
 
 # COMMAND ----------
 

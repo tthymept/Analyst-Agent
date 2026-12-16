@@ -2,6 +2,7 @@
 # MAGIC %md
 # MAGIC # Gold: facts, dates and metrics
 # MAGIC Rebuilds the gold tables from `silver.transactions`. The dashboard and the agent read only from here.
+# MAGIC `dataset` = `demo` reads `demo_silver` and writes `demo_gold` instead.
 # MAGIC The logic lives in `src/analyst_agent/transform/gold.py` (tested locally with `uv run pytest`);
 # MAGIC this notebook only reads, runs the tests and writes. If a test fails, the previous tables are kept.
 
@@ -10,15 +11,19 @@
 import sys
 
 dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("dataset", "real")
 dbutils.widgets.text("src_path", "")
 catalog = dbutils.widgets.get("catalog")
+dataset = dbutils.widgets.get("dataset")
 src_path = dbutils.widgets.get("src_path")
 if src_path and src_path not in sys.path:
     sys.path.insert(0, src_path)  # the bundle uploads the repo's src/ folder next to this notebook
 
+from analyst_agent.datasets import schema
 from analyst_agent.transform.gold import daily_living_spend, dim_date, fact_transaction, gold_tests, monthly_summary
 
-silver = spark.table(f"{catalog}.silver.transactions")
+silver = spark.table(f"{catalog}.{schema(dataset, 'silver')}.transactions")
+gold = schema(dataset, "gold")
 
 # COMMAND ----------
 
@@ -44,9 +49,9 @@ tables = {
 }
 for name, (df, comment) in tables.items():
     (df.write.mode("overwrite").option("overwriteSchema", "true").option("comment", comment)
-        .saveAsTable(f"{catalog}.gold.{name}"))
-    print(f"Wrote {catalog}.gold.{name}")
+        .saveAsTable(f"{catalog}.{gold}.{name}"))
+    print(f"Wrote {catalog}.{gold}.{name}")
 
 # COMMAND ----------
 
-display(spark.table(f"{catalog}.gold.monthly_summary").orderBy("month"))
+display(spark.table(f"{catalog}.{gold}.monthly_summary").orderBy("month"))

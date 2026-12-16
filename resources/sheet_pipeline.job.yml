@@ -1,16 +1,22 @@
 # Job: Google Sheet snapshots -> bronze -> silver -> gold. Started by the ingest workflow after each upload.
 # No cluster is defined, so the tasks run on serverless compute (the only option on Free Edition).
+# The `dataset` parameter picks the data: real (bronze/silver/gold, the default) or demo (demo_* schemas).
+#   databricks bundle run sheet_pipeline --params dataset=demo
 resources:
   jobs:
     sheet_pipeline:
       name: sheet_pipeline
       max_concurrent_runs: 1
+      parameters:            # job parameters reach every task's notebook as a widget of the same name
+        - name: dataset
+          default: real
       tasks:
         - task_key: bronze_load
           notebook_task:
             notebook_path: ../notebooks/bronze/load_snapshots.py
             base_parameters:
               catalog: ${var.catalog}
+              src_path: ${workspace.file_path}/src
 
         - task_key: silver_transactions
           depends_on:

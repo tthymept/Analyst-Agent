@@ -761,6 +761,48 @@ git commit -m "feat(silver): add row_rules switch so the demo skips real-sheet r
 - new test: the real rules would misfire on the demo's same-named tabs"
 ```
 
+### 11c-2: one job, two datasets (`datasets.py`, the notebooks, the job)
+
+The job gets a **job parameter**, `dataset`, with the default `real`. Databricks hands a job parameter to every task's notebook as a widget of the same name, so all three notebooks see it without wiring each task.
+
+The names come from one place, `src/analyst_agent/datasets.py`: `schema("demo", "gold")` gives `demo_gold`, `schema("real", "gold")` gives `gold`, and `row_rules("demo")` is `False`. A typo (`Demo`, `platinum`) raises an error and stops the job instead of quietly writing somewhere new.
+
+| Notebook | `dataset=real` (default) | `dataset=demo` |
+| --- | --- | --- |
+| bronze | Volume `bronze/raw` → `bronze.sheet_rows` | Volume `demo_bronze/raw` → `demo_bronze.sheet_rows` |
+| silver | → `silver.transactions`, row rules on | → `demo_silver.transactions`, row rules off |
+| gold | → `gold.*` | → `demo_gold.*` |
+
+The bronze task now also gets `src_path`, like the others, to import `datasets.py`. The dashboard still reads `gold`. The nightly run passes no parameter, so it builds the real data exactly as before.
+
+Checked: 5 new tests for `datasets.py`; all 82 pass; `databricks bundle validate` says OK. **Not verified on Databricks yet:** notebooks can't run on this laptop, so the first nightly run after the push is the real check that `real` still works. A demo run needs the demo schemas first (11c-3).
+
+Test:
+
+```powershell
+uv run pytest
+databricks bundle validate
+```
+
+Expect 82 passed and "Validation OK!". After the push, the next nightly run (or `gh workflow run ingest`) should succeed as usual.
+
+Commit, short version:
+
+```
+git add src/analyst_agent/datasets.py tests/test_datasets.py notebooks resources docs
+git commit -m "feat(pipeline): add dataset parameter for real and demo schemas"
+```
+
+Commit with a body:
+
+```
+git add src/analyst_agent/datasets.py tests/test_datasets.py notebooks resources docs
+git commit -m "feat(pipeline): add dataset parameter for real and demo schemas" -m "- job parameter dataset (default real) reaches every notebook as a widget
+- datasets.py maps it to schema names: gold or demo_gold, row rules on or off
+- a typo in the dataset name stops the job
+- the nightly real run is unchanged"
+```
+
 ## Open items
 
 - **Read-only identity:** `run_sql` uses my own login; the guardrail is the SQL parser only.
@@ -798,6 +840,7 @@ git commit -m "feat(silver): add row_rules switch so the demo skips real-sheet r
 - **Typed values vs user-entered text:** sending "13/1" as a string keeps it text; typing it into a sheet makes Google guess it's a date. The writer sends every cell typed.
 - **Atomic batch:** a group of changes that all happen or none do, so a failure halfway can't leave a half-built sheet.
 - **Catalog → schema → table:** Databricks' three levels of names, like folders. `workspace.gold.monthly_summary` and `workspace.demo_gold.monthly_summary` are different tables built by the same code.
+- **Job parameter:** a setting given to the whole job run (`--params dataset=demo`); every notebook task receives it as a widget of the same name.
 - **Switch with a safe default (`row_rules=True`):** a new option whose default keeps the old behaviour, so existing callers don't change and only the new caller (the demo) opts out.
 - **Round-trip check:** write something, read it back the way the next step will, and compare. It catches what the writer and reader disagree on.
 - **Reference query:** the trusted SQL for a golden question; its result is the expected answer.

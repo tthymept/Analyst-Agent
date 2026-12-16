@@ -1,7 +1,8 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # Silver: build `transactions`
-# MAGIC Rebuilds `silver.transactions` from the newest snapshot in `bronze.sheet_rows`.
+# MAGIC Rebuilds `silver.transactions` from the newest snapshot in `bronze.sheet_rows`
+# MAGIC (`demo_silver` from `demo_bronze` when `dataset` = `demo`).
 # MAGIC The cleaning logic lives in `src/analyst_agent/transform/` (tested locally with `uv run pytest`);
 # MAGIC this notebook only reads, runs the data tests and writes.
 # MAGIC If any error-level test fails, the job fails and the previous good table is kept.
@@ -11,22 +12,26 @@
 import sys
 
 dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("dataset", "real")
 dbutils.widgets.text("src_path", "")
 catalog = dbutils.widgets.get("catalog")
+dataset = dbutils.widgets.get("dataset")
 src_path = dbutils.widgets.get("src_path")
 if src_path and src_path not in sys.path:
     sys.path.insert(0, src_path)  # the bundle uploads the repo's src/ folder next to this notebook
 
+from analyst_agent.datasets import row_rules, schema
 from analyst_agent.transform.silver_transactions import balance_check, build_silver, data_tests
 
-source = f"{catalog}.bronze.sheet_rows"
-target = f"{catalog}.silver.transactions"
-balance_target = f"{catalog}.silver.balance_check"
+source = f"{catalog}.{schema(dataset, 'bronze')}.sheet_rows"
+target = f"{catalog}.{schema(dataset, 'silver')}.transactions"
+balance_target = f"{catalog}.{schema(dataset, 'silver')}.balance_check"
+rows_on = row_rules(dataset)  # the rules listed by tab and row are for my real sheet only
 
 # COMMAND ----------
 
-silver = build_silver(spark.table(source))  # no .cache(): serverless doesn't support it
-results = data_tests(silver)
+silver = build_silver(spark.table(source), rows_on)  # no .cache(): serverless doesn't support it
+results = data_tests(silver, rows_on)
 
 for name, r in results.items():
     print(f"{r['severity']:5}  {name:30} {r['failures']}")
@@ -50,7 +55,7 @@ print(f"Wrote {silver.count()} transactions to {target}")
 
 # COMMAND ----------
 
-(balance_check(spark.table(target)).write.mode("overwrite").option("overwriteSchema", "true")
+(balance_check(spark.table(target), rows_on).write.mode("overwrite").option("overwriteSchema", "true")
     .option("comment", "Recomputed vs sheet closing balance per tab. See rules.KNOWN_BALANCE_DRIFT.")
     .saveAsTable(balance_target))
 display(spark.table(balance_target).orderBy("source_tab"))
