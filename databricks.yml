@@ -8,7 +8,7 @@ bundle:
   name: analyst_agent
 
 include:
-  - resources/*.yml
+  - databricks/resources/*.yml
 
 variables:
   catalog:

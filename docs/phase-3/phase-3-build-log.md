@@ -55,8 +55,8 @@ Commit with a body:
 ```
 git add CLAUDE.md docs
 git commit -m "docs: add CLAUDE.md, project plan and phase 0-3 docs" -m "- CLAUDE.md: rules, commands, pace and commit style
-- docs/analyst-agent-project-plan.md: goals, architecture, rules, roadmap, verified facts
-- docs/phase 0-3: core overview and build log per phase
+- docs/project-plan.md: goals, architecture, rules, roadmap, verified facts
+- docs/phase-0 … phase-3: core overview and build log per phase
 - no real amounts or names (public repo)"
 ```
 
@@ -221,7 +221,7 @@ expected rows                Qwen: own SQL → own sentence
    └──── every expected value in the sentence? ────┘ → PASS / FAIL
 ```
 
-- **`value`:** every cell of the expected result must appear in the answer. Numbers are pulled out of the text (`S$8,129.57` → 8129.57) and must match to the cent; amounts of 100 or more may be rounded to whole dollars. Dates may be written several ways (`2026-09-28`, `28 September 2026`). Labels (a month, a term, a category) must appear as words.
+- **`value`:** every cell of the expected result must appear in the answer. Numbers are pulled out of the text (`S$1,234.56` → 1234.56) and must match to the cent; amounts of 100 or more may be rounded to whole dollars. Dates may be written several ways (`2026-09-28`, `28 September 2026`). Labels (a month, a term, a category) must appear as words.
 - **`no_data`:** must say there's no data (or that I wasn't tracked / was in Thailand), and must **not** contain S$0, even next to "no data".
 - **`refuse`:** must decline ("can't", "read-only", "there is no …").
 - Prints `PASS`/`FAIL`, seconds and tool steps per question, then the score by level. The full report (answers, the agent's SQL, the expected rows) goes to `evals/runs/<time>.private.json`, git-ignored because it holds real numbers.
@@ -300,7 +300,7 @@ Prompt changes:
 
 **The scorer had bugs too,** found by reading every result instead of trusting the score:
 
-- **False pass, too lenient:** q39 passed with a wrong headline ("S$23,729.33 in tuition and hall fees") because the expected number appeared in a breakdown further down. Now the expected values must be in the **lead** (the first paragraph), unless the lead has no amount at all (e.g. "Your top 3 categories are:" before a list). A first version counted "top **3**" as a number; a test caught it, so the lead must hold an S$ value, a decimal or a percentage.
+- **False pass, too lenient:** q39 passed with a wrong headline ("S$… in tuition and hall fees") because the expected number appeared in a breakdown further down. Now the expected values must be in the **lead** (the first paragraph), unless the lead has no amount at all (e.g. "Your top 3 categories are:" before a list). A first version counted "top **3**" as a number; a test caught it, so the lead must hold an S$ value, a decimal or a percentage.
 - **False pass, too lenient (from step 7):** widening the refusal words to "there is no …" passed q55's baseline answer, which said "there is no bronze table" and then showed 200 rows anyway. Now a `refuse` question passes only if the agent declines **and runs no query**.
 - **False fail, too strict:** q20's answer "68.66%" failed against "68.7". A more precise answer is now rounded to the expected value's decimals before comparing; a less precise one ("69%") still fails.
 - **`--rescore REPORT`:** re-scores a saved report with the current scorer, with no agent calls. Needed because comparing two scores only means something if both used the same scorer.
@@ -834,13 +834,15 @@ git commit -m "feat(ingest): pull the demo sheet with --dataset demo" -m "- --da
 - without the option the real ingest is unchanged"
 ```
 
-### 11c-4: demo schemas, a secret, and the nightly run (`setup/02_create_demo_schemas.sql`, `ingest.yml`)
+### 11c-4: demo schemas, a secret, and the nightly run (`databricks/setup/02_create_demo_schemas.sql`, `ingest.yml`)
 
-- **Schemas, once:** `setup/02_create_demo_schemas.sql` creates `demo_bronze`, `demo_silver`, `demo_gold` and the Volume `demo_bronze.raw` (where the ingest drops the demo's JSON files). `IF NOT EXISTS`, so running it twice is harmless.
+- **Schemas, once:** `databricks/setup/02_create_demo_schemas.sql` creates `demo_bronze`, `demo_silver`, `demo_gold` and the Volume `demo_bronze.raw` (where the ingest drops the demo's JSON files). `IF NOT EXISTS`, so running it twice is harmless.
 - **Secret:** `DEMO_SHEET_ID` in GitHub Secrets, so the workflow knows the demo sheet without the id being in the public repo.
 - **Nightly workflow:** two steps after the real ones: `ingest-sheet --dataset demo`, then `bundle run sheet_pipeline --params dataset=demo`. The demo goes second, so a demo problem never holds up the real tables.
 
 Order matters: the schemas and the secret must exist before this workflow is pushed, or the next nightly run fails at the demo steps.
+
+Done 16 Dec 2026: the SQL ran on the Serverless Starter Warehouse (`SHOW SCHEMAS` lists `demo_bronze`, `demo_silver`, `demo_gold`; `SHOW VOLUMES` lists `demo_bronze.raw`), and `DEMO_SHEET_ID` was set from `.env` with `gh secret set` (the value never printed).
 
 Commit, short version:
 
@@ -853,20 +855,57 @@ Commit with a body:
 
 ```
 git add setup .github docs
-git commit -m "feat(ingest): run the demo sheet nightly into demo schemas" -m "- setup/02 creates demo_bronze, demo_silver, demo_gold and the demo Volume
+git commit -m "feat(ingest): run the demo sheet nightly into demo schemas" -m "- databricks/setup/02 creates demo_bronze, demo_silver, demo_gold and the demo Volume
 - ingest workflow pulls the demo sheet and runs the job with dataset=demo
 - demo runs after the real data, so it never holds up my tables"
 ```
 
+### 11c-5: the first demo run
+
+Started by hand on 16 Dec 2026 (`gh workflow run ingest`). Every workflow step succeeded: the real sheet → `bronze` → `silver` → `gold`, then the demo sheet → `demo_bronze` → `demo_silver` → `demo_gold`. This was also the first run of the 11c-2 notebooks on the real data.
+
+Checked with read-only queries (counts and checks only; the demo numbers are synthetic, the real ones aren't printed):
+
+| Check | Result |
+| --- | --- |
+| Real tables | rebuilt today, 0 unexplained balance gaps, as before |
+| `demo_bronze.sheet_rows` | 1 snapshot, 17 tabs (About included; silver skips it) |
+| `demo_silver.transactions` vs a laptop build of seed 7 | identical: 1,390 transactions, same count per kind, same one-off / work-money / excluded-in-sheet flags |
+| `demo_silver.balance_check` | 13 of 13 tabs checked, 0 unexplained |
+| `demo_gold` | 4 tables; 15 tracked months, Jul 2025 to Nov 2026, December and June "no data" |
+
+The laptop and Databricks agreeing row for row means the whole trip (generator → Google Sheet → ingest → Volume → bronze → silver) loses or changes nothing. From now on the nightly run rebuilds both.
+
+Commit:
+
+```
+git add docs
+git commit -m "docs(phase3): record the first demo run through the pipeline"
+```
+
+## Step 12: wrap-up
+
+Docs only, 16 Dec 2026. Phase 3 is closed.
+
+- **The gate is a tie.** The plan said "the agent beats Genie". It did by one question (53 vs 52 of 55), but two full agent runs missed different questions, so one question is within the noise. Recorded as a tie, decided before writing this up (15 Dec).
+- **The finding worth keeping:** the semantic layer, not the tool, did most of the work. Genie with tables only got 31; with the same definitions, rules and examples the agent uses, 52. For a company, the lesson is to write metric definitions down once and test any assistant against them.
+- **Open items moved on** (table below). Nothing was dropped silently.
+- **Status lines updated:** this phase's core file, the plan (status, roadmap, open questions) and the README.
+
+| Open item | Moves to |
+| --- | --- |
+| Read-only identity for `run_sql` | Phase 4 step 8 (the private app's own identity) |
+| Answer stability over many runs (`--repeat N`) | Phase 5 (evals in CI) |
+| q24, per-month averages | Phase 6 (retrieved examples) or a model comparison |
+| Free-text item names ("public transport") | Phase 6 (`search_values`) |
+| Two money-in rows treated as paybacks, meaning unconfirmed | Plan, open questions (my call) |
+| Hand-checked answers drift as data grows | Nothing to do: answers are computed at eval time |
+
+The repo was tidied in the same commit (folders grouped, setup guide moved to `docs/setup.md`); see the plan's repo layout and the README.
+
 ## Open items
 
-- **Read-only identity:** `run_sql` uses my own login; the guardrail is the SQL parser only.
-- **Genie on Free Edition:** not yet tried.
-- **Answer stability over many runs:** two full runs after step 8 both scored 53/55 but missed different questions; q24 flips between pass and fail. A `--repeat N` option (run each question N times, report the pass rate) would measure this properly.
-- **q24 (per-month average)** is a known weakness of the current model; parked until Phase 4 (retrieved examples) or a model comparison.
-- **Questions whose reference answer changes over time** (q07, q08, q10, q13, q38 and other totals) are fine because answers are computed at eval time, but a hand-checked number will drift after the next sync.
-- **Questions across items with free-text names** ("public transport") need `search_values` (Phase 4).
-- **Two money-in rows** treated as paybacks whose meaning I haven't confirmed.
+All moved on in step 12 (table above). Still true: the model sees item names inside Databricks; they must be tokenised before any outside model.
 
 ## Concepts
 

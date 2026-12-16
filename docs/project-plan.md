@@ -2,7 +2,7 @@
 
 A personal data platform that turns my money tracker (a Google Sheet) into clean, tested tables in Databricks, a dashboard, and an LLM analyst agent that answers questions about my spending in plain English. It's built to learn data engineering (pipelines, data quality, dimensional modelling) and AI engineering (tool calling, text-to-SQL, guardrails, evals) on real, messy data.
 
-Status as of 15 Dec 2026: **Phase 0 (setup) done** (19 Oct): Databricks Free Edition, GitHub repo, Google service account, nightly ingest into bronze; details `docs/phase 0/`. **Phase 1 (pipeline) done** (30 Oct): `silver.transactions` cleaned in PySpark with data tests, and the balance check (`silver.balance_check`) shows every month's recomputed balance matches the sheet or differs only by a known sheet formula error; details `docs/phase 1/`. **Phase 2 (gold + dashboard) done** (30 Oct): 4 gold tables, monthly living spend reconciles with the sheet's own totals, AI/BI dashboard deployed by the bundle; the dashboard's visual review is still open; details `docs/phase 2/`. **Phase 3 (agent v1) nearly done** (6 Nov): semantic layer, guarded tools, hand-written loop, a 55-question golden set with an eval runner, a Genie baseline and a local chat page. Agent 53/55, Genie with the semantic layer 52/55 (31/55 without it), effectively a tie. Steps 11 (synthetic dataset) and 12 (wrap-up) are left; details `docs/phase 3/`. **Next: Phase 4, a public demo** (decided 15 Dec, section 9): a fake sheet through the same Databricks pipeline, a public website on that demo data, and a private app on my real data. Databricks refused all compute from 6 Nov to 12 Dec (cause unknown, Appendix A); the pipeline caught up on 12 Dec. A visitor's overview is in `README.md`.
+Status as of 16 Dec 2026: **Phase 0 (setup) done** (19 Oct): Databricks Free Edition, GitHub repo, Google service account, nightly ingest into bronze; details `docs/phase-0/`. **Phase 1 (pipeline) done** (30 Oct): `silver.transactions` cleaned in PySpark with data tests, and the balance check (`silver.balance_check`) shows every month's recomputed balance matches the sheet or differs only by a known sheet formula error; details `docs/phase-1/`. **Phase 2 (gold + dashboard) done** (30 Oct): 4 gold tables, monthly living spend reconciles with the sheet's own totals, AI/BI dashboard deployed by the bundle; the dashboard's visual review is still open; details `docs/phase-2/`. **Phase 3 (agent v1) done** (16 Dec): semantic layer, guarded tools, hand-written loop, a 55-question golden set with an eval runner, a Genie baseline, a local chat page, and a synthetic demo sheet that goes through the same pipeline nightly into `demo_*` schemas. The gate ended in a tie: agent 53/55, Genie with the semantic layer 52/55 (31/55 without it); details `docs/phase-3/`. **Next: Phase 4, a public demo** (decided 15 Dec, section 9): a fake sheet through the same Databricks pipeline, a public website on that demo data, and a private app on my real data. Databricks refused all compute from 6 Nov to 12 Dec (cause unknown, Appendix A); the pipeline caught up on 12 Dec. A visitor's overview is in `README.md`.
 
 "Verified" below means checked on my own data or workspace; "Not verified" means designed but not yet tested. Real amounts and names never appear in this repo (see section 8).
 
@@ -53,7 +53,7 @@ Google Sheet ──► GitHub Actions ──push raw snapshot──► Databrick
 | Bronze | Every snapshot, unchanged, one row per sheet row | `workspace.bronze.sheet_rows` |
 | Silver | One clean row per money movement, plus the balance check | `workspace.silver.*` |
 | Gold | Facts, dates and metrics; the only layer anything downstream reads | `workspace.gold.*` |
-| Dashboard | Databricks AI/BI dashboard on gold | `dashboards/`, deployed by the bundle |
+| Dashboard | Databricks AI/BI dashboard on gold | `databricks/dashboards/`, deployed by the bundle |
 | Analyst agent | Tool-calling loop: semantic layer → SQL → answer | `src/analyst_agent/agent/`, my laptop |
 | LLM | A model hosted by Databricks, so data stays in Databricks | Databricks Foundation Model API |
 | Demo sheet (Phase 3) | A fake Google Sheet with the real sheet's quirks, made-up numbers and names | Google Drive, public |
@@ -133,7 +133,7 @@ A Databricks job, `sheet_pipeline`, with three tasks in order. Started by the ni
 
 ## 5. Core component B: the dashboard
 
-A Databricks **AI/BI dashboard**, "Money in Singapore", defined as code in `dashboards/money.lvdash.json` and deployed by the bundle on every push. It reads only from gold: headline numbers, monthly trend by term, purchases by category, per-day spend by term, daily spend, and a money map (Sankey: spend type → category). Edits made in the Databricks UI are pulled back into the repo with `databricks bundle generate dashboard`.
+A Databricks **AI/BI dashboard**, "Money in Singapore", defined as code in `databricks/dashboards/money.lvdash.json` and deployed by the bundle on every push. It reads only from gold: headline numbers, monthly trend by term, purchases by category, per-day spend by term, daily spend, and a money map (Sankey: spend type → category). Edits made in the Databricks UI are pulled back into the repo with `databricks bundle generate dashboard`.
 
 ## 6. Core component C: the analyst agent
 
@@ -239,11 +239,11 @@ Each phase ends with something usable and a gate I can check.
 - Done when: living spend matches the sheet's own monthly totals. ✓ 30 Oct: 6 of 13 months match exactly, 3 differ only by `Correction` rows, and every other gap is explained row by row.
 - Still open: my visual review of the dashboard.
 
-**Phase 3: agent v1** (started 30 Oct 2026; steps in `docs/phase 3/phase-3-core.md`)
-- Done (steps 0–10, by 6 Nov): semantic layer, guarded tools, hand-written loop, model comparison, 55-question golden set and eval runner, fixes from the eval (47 → 53/55), Genie baseline, local chat page.
-- Step 11, synthetic dataset: a fake Google Sheet with the real sheet's quirks (a tab per month, schema drift, swapped dates, summary rows, opening balances, one-offs, a month with no data), made-up numbers and names. The same ingest and job load it into `demo_bronze` / `demo_silver` / `demo_gold`, so the demo proves the real pipeline and the real living-spend rule, not a copy of them.
-- Step 12, wrap-up: record the Genie result, status lines and open items.
-- Done when: the agent beats Genie on the golden question set. 6 Nov: 53 vs 52 of 55, effectively a tie, to be recorded as one. The main finding: the semantic layer raised Genie from 31 to 52.
+**Phase 3: agent v1** (done 16 Dec 2026; steps in `docs/phase-3/phase-3-core.md`)
+- Steps 0–10 (by 6 Nov): semantic layer, guarded tools, hand-written loop, model comparison, 55-question golden set and eval runner, fixes from the eval (47 → 53/55), Genie baseline, local chat page.
+- Step 11 (16 Dec): a synthetic Google Sheet with the real sheet's habits and mess (rates from counts and shares; items, prices, names and dates made up) and an About tab saying so. The same ingest and job load it nightly into `demo_bronze` / `demo_silver` / `demo_gold`; the first run matched a laptop build row for row.
+- Step 12 (16 Dec): wrap-up, open items moved to later phases.
+- Done when: the agent beats Genie on the golden question set. ✓ as a tie: 53 vs 52 of 55, within the noise. The main finding: the semantic layer raised Genie from 31 to 52.
 
 **Phase 4: public demo** (planned, from 18 Dec 2026)
 
@@ -300,7 +300,7 @@ Done when: a stranger opens the link on a phone, asks 3 questions and sees answe
 - **Sharing on Free Edition:** whether I can add other users to the workspace. Not verified, and no longer needed: the public website (Phase 4) replaces sharing the workspace.
 - **Databricks Apps on Free Edition:** allowed? How many, and do they stop by themselves? Phase 4 step 1.
 - **Model allowance under public use:** how many visitor questions a day the Free Edition model allowance takes, and whether hitting it affects anything beyond the model. Not verified; the site's daily limit is set low until measured.
-- **Demo schemas or a demo catalog:** separate schemas (`demo_bronze` …) work in the existing `workspace` catalog; whether Free Edition allows a second catalog is not verified.
+- **Demo schemas or a demo catalog:** the demo uses separate schemas (`demo_bronze` …) in the `workspace` catalog, which works (16 Dec). Whether Free Edition allows a second catalog is not verified; not needed for now.
 - **Streamlit Community Cloud with uv:** whether it installs from `uv.lock` directly or needs a `requirements.txt` exported by `uv export`. Not verified.
 - **Why Databricks blocked compute** (27–29 Oct and 6 Nov – 12 Dec): no notice or email explained it either time.
 - **Two money-in rows** whose meaning I haven't confirmed (one in `3/26`, one in `10/25`): are they paybacks or work money? They're treated as paybacks for now.
@@ -309,7 +309,7 @@ Done when: a stranger opens the link on a phone, asks 3 questions and sees answe
 - **dbt or PySpark:** built in PySpark for now; dbt is a Phase 5 option.
 - **Local Databricks CLI** is older than the one GitHub uses; deploys work but print a warning.
 
-## Appendix A: Verified facts (my workspace and data, 19 Oct – 15 Dec 2026)
+## Appendix A: Verified facts (my workspace and data, 19 Oct – 16 Dec 2026)
 
 - **Sheet:** 13 month tabs and 2 template tabs; column layout changes three times; the first tab has no `Remaining` column.
 - **Ingest:** reads every tab in ~1 minute; a nightly run uses about 0.5 DBU, far inside the free limit.
@@ -323,6 +323,7 @@ Done when: a stranger opens the link on a phone, asks 3 questions and sees answe
 - **Second Databricks block (6 Nov – 12 Dec):** every nightly job start was refused with the same "disabled temporarily" message; model calls ("cannot create or query foundation model endpoints") and the SQL warehouse were refused too. The sheet upload kept working, so snapshots kept landing. It lifted by itself on 12 Dec; one manual `ingest` run loaded the backlog, and the nightly runs on 13 and 14 Dec succeeded. No email or workspace notice explained it.
 - **Token auto-scoping (19 Nov):** Databricks narrowed my token from all APIs to the ones it had used (workspace, jobs, files, sql, unity-catalog, dashboards, model-serving, genie). Every call in the repo is covered, and `bundle validate` still passes. It was not the cause of the block, which started 13 days earlier.
 - **Notification recipient rules (from 30 Jan 2027):** no effect; the job has no email notifications.
+- **Demo through the pipeline (16 Dec):** one job, a `dataset` job parameter (`real` / `demo`); the demo's silver built on Databricks matched a laptop build of the same seed row for row. A service account can write to a sheet shared with it as Editor; Google lets a key file be downloaded only once.
 
 ## Appendix B: Tech stack
 

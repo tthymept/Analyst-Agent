@@ -15,7 +15,7 @@ BRONZE = ("snapshot_file string, snapshot_ts string, tab string, tab_index int, 
 
 
 def bronze_rows(book: dict) -> list[tuple]:
-    """The workbook as bronze rows, the way notebooks/bronze/load_snapshots.py flattens a snapshot."""
+    """The workbook as bronze rows, the way databricks/notebooks/bronze/load_snapshots.py flattens a snapshot."""
     def cells(row):
         return [json.dumps(c, ensure_ascii=False) for c in row]
 

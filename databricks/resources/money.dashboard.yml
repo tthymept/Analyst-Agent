@@ -1,4 +1,4 @@
-# AI/BI dashboard on the gold tables. The layout and SQL live in dashboards/money.lvdash.json.
+# AI/BI dashboard on the gold tables. The layout and SQL live in databricks/dashboards/money.lvdash.json.
 # After editing it in the Databricks UI, pull the changes back into the repo before committing:
 #   databricks bundle generate dashboard --resource money --force
 resources:

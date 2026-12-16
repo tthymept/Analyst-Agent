@@ -23,7 +23,7 @@ Silver is thrown away and rebuilt every night from the newest snapshot. The shee
 1. `src/analyst_agent/transform/rules.py`: the business rules: tab-name pattern, header aliases, opening-balance / refund / adjustment patterns, one-off patterns, categories, category overrides and the majority-vote threshold. **Done.**
 2. `src/analyst_agent/transform/silver_transactions.py`: the steps: latest snapshot → month tabs → columns by header name → dates fixed and filled down → summary rows dropped → money in / money out legs and `txn_kind` → categories by majority vote → one-off flags → `txn_id`. Plus `data_tests`. **Done.**
 3. `tests/`: local Spark (`conftest.py`) and a small made-up workbook with the same quirks as the real one. **Done.**
-4. `notebooks/silver/build_transactions.py` + the job: bronze task then silver task; error-level test failures stop the write. Deploy workflow runs pytest first. **Done.**
+4. `databricks/notebooks/silver/build_transactions.py` + the job: bronze task then silver task; error-level test failures stop the write. Deploy workflow runs pytest first. **Done.**
 5. Flags carried over from my old Power BI file: `is_reimbursable` (rows listed by tab and row number, or `reimb` in the Note cell), `study_year`, `semester`, `term`. **Done.**
 6. Balance check: `sheet_balance` column, `balance_check()`, `silver.balance_check` table, known sheet formula errors in `rules.KNOWN_BALANCE_DRIFT`. **Done.**
 7. Opening balances: a tab's first money-in row is starting money whatever it's called. **Done.**

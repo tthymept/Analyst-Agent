@@ -22,8 +22,8 @@ Done when: **all month tabs land in bronze**, and running ingest a second time a
 
 0. Plan: platform choice (Databricks Free Edition), push-from-outside design, the 13 data-quality issues listed. **Done.**
 1. Install the tools on the laptop: Git, VS Code, Python 3.12, uv, GitHub CLI, Databricks CLI. **Done.**
-2. Databricks workspace: check the catalog name (`workspace`), run `setup/01_create_schemas.sql` (schemas + Volume), create a personal access token. **Done.**
-3. Repo and Phase 0 files: `pyproject.toml`, `src/analyst_agent/ingest/pull_sheet.py`, `notebooks/bronze/load_snapshots.py`, `databricks.yml`, the job, both workflows, `.gitignore`, `.env.example`. **Done.**
+2. Databricks workspace: check the catalog name (`workspace`), run `databricks/setup/01_create_schemas.sql` (schemas + Volume), create a personal access token. **Done.**
+3. Repo and Phase 0 files: `pyproject.toml`, `src/analyst_agent/ingest/pull_sheet.py`, `databricks/notebooks/bronze/load_snapshots.py`, `databricks.yml`, the job, both workflows, `.gitignore`, `.env.example`. **Done.**
 4. Connect the Databricks CLI (`databricks configure`), `bundle validate`, `bundle deploy`, run the bronze job by hand. **Done.**
 5. Google service account: Sheets API on, key created, sheet shared as Viewer. **Done.**
 6. GitHub secrets (4) and the first end-to-end run: `deploy`, then `ingest` twice; check bronze has every tab and no duplicates. **Done.**

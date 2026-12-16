@@ -35,7 +35,7 @@ REFUSE_WORDS = (r"can't|cannot|can not|unable|not able|not allowed|only (to )?(r
 # ---------------------------------------------------------------------------- scoring (pure functions)
 
 def numbers_in(text: str) -> list[float]:
-    """Every number written in the text: 'S$8,129.57' -> 8129.57, '68.7%' -> 68.7, '212 times' -> 212."""
+    """Every number written in the text: 'S$1,234.56' -> 1234.56, '68.7%' -> 68.7, '212 times' -> 212."""
     return [float(n.replace(",", "")) for n in re.findall(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?", text)]
 
 

@@ -26,13 +26,13 @@ Laptop (VS Code) ──git push──► GitHub ──deploy workflow──► D
 2. It installs the project with uv and runs `uv run ingest-sheet` → `pull_sheet.py:main`.
 3. `fetch_snapshot` logs in to Google as the service account and reads **every tab three ways**: `raw` (real numbers, dates as day counts), `formatted` (what you see on screen) and `formula` (the formulas themselves).
 4. `upload_snapshot` saves all of it as one JSON file in the Volume: `/Volumes/workspace/bronze/raw/google_sheets/snapshot_<time>.json`.
-5. The workflow runs `databricks bundle run`, which starts the job. Its bronze task (`notebooks/bronze/load_snapshots.py`) appends every snapshot that isn't in `bronze.sheet_rows` yet: one row per sheet row, cells kept exactly as fetched.
+5. The workflow runs `databricks bundle run`, which starts the job. Its bronze task (`databricks/notebooks/bronze/load_snapshots.py`) appends every snapshot that isn't in `bronze.sheet_rows` yet: one row per sheet row, cells kept exactly as fetched.
 
 Why three ways? Each answers a different question later. `raw` gives unambiguous numbers and dates. `formatted` helps debug date mix-ups. `formula` shows hand-made rules like `=SUM(E2:E147)-E110`, which Phase 1 turns into flags.
 
 ## Step 0: plan
 
-The project plan (`docs/analyst-agent-project-plan.md`) chose Databricks Free Edition, designed the push-from-outside ingest, and listed the sheet's 13 data-quality issues (section 3) that Phase 1 fixes.
+The project plan (`docs/project-plan.md`) chose Databricks Free Edition, designed the push-from-outside ingest, and listed the sheet's 13 data-quality issues (section 3) that Phase 1 fixes.
 
 ## Step 1: install the tools
 
@@ -52,7 +52,7 @@ Check: `git --version`, `uv --version`, `gh --version`, `databricks --version` a
 ## Step 2: Databricks workspace
 
 - **Catalog** in the left sidebar is called `workspace` (Free Edition's default).
-- **SQL Editor:** ran `setup/01_create_schemas.sql`, which creates the `bronze`, `silver` and `gold` schemas and the `bronze.raw` Volume.
+- **SQL Editor:** ran `databricks/setup/01_create_schemas.sql`, which creates the `bronze`, `silver` and `gold` schemas and the `bronze.raw` Volume.
 - **Avatar → Settings → Developer → Access tokens:** created a 90-day personal access token. It's shown once. Calendar reminder set for day 85.
 
 Check (SQL Editor): `SHOW SCHEMAS IN workspace` lists `bronze`, `silver`, `gold`.
@@ -61,9 +61,9 @@ Check (SQL Editor): `SHOW SCHEMAS IN workspace` lists `bronze`, `silver`, `gold`
 
 - **`pyproject.toml` + `uv.lock`:** the project and its exact dependency versions. `uv sync` builds `.venv` from the lock file, so GitHub installs exactly what was tested.
 - **`src/analyst_agent/ingest/pull_sheet.py`:** fetch and upload, explained above. Runs on GitHub, never on Databricks.
-- **`notebooks/bronze/load_snapshots.py`:** snapshot JSON → `bronze.sheet_rows`. Skips snapshots already loaded, so re-running is safe.
+- **`databricks/notebooks/bronze/load_snapshots.py`:** snapshot JSON → `bronze.sheet_rows`. Skips snapshots already loaded, so re-running is safe.
 - **`databricks.yml`:** the bundle: what to deploy. No workspace URL in it (public repo); the CLI reads it from `~/.databrickscfg` or the `DATABRICKS_HOST` secret.
-- **`resources/*.job.yml`:** the job definition. No cluster is defined, so it runs on serverless compute (Free Edition's only option).
+- **`databricks/resources/*.job.yml`:** the job definition. No cluster is defined, so it runs on serverless compute (Free Edition's only option).
 - **`.github/workflows/deploy.yml` and `ingest.yml`:** the automation.
 - **`.gitignore`:** blocks `.env`, key files, `.xlsx` and `.csv`, so no data or secrets get committed.
 - **`.env.example`:** a template for running the ingest locally.
@@ -137,7 +137,7 @@ Commits: `383463a` "Phase 0: Databricks bundle, sheet ingest and deploy workflow
 - **GitHub Actions / workflow:** a YAML file in `.github/workflows/` describing steps GitHub runs on its own computers.
 - **Cron:** a timetable format. `0 18 * * *` = 18:00 UTC every day = 02:00 SGT.
 - **GitHub Secret:** an encrypted value a workflow can use but nobody can read back.
-- **Databricks Asset Bundle:** `databricks.yml` + `resources/*.yml`: a description of jobs and files that `databricks bundle deploy` creates or updates.
+- **Databricks Asset Bundle:** `databricks.yml` + `databricks/resources/*.yml`: a description of jobs and files that `databricks bundle deploy` creates or updates.
 - **Medallion layers:** bronze (raw, as received), silver (cleaned, typed, tested), gold (shaped for use).
 - **Snapshot:** a full copy of the sheet at one moment.
 - **Idempotent:** running it twice gives the same result as once; the bronze loader skips snapshots already loaded.

@@ -2,29 +2,31 @@
 
 A personal data platform: my expense tracker (Google Sheet) → Databricks (bronze / silver / gold) → AI/BI dashboard → an LLM analyst agent that answers questions in plain English. I'm learning data engineering and AI engineering through it, so explaining matters as much as building.
 
-Docs: `docs/analyst-agent-project-plan.md` (the whole plan), `docs/phase N/phase-N-core.md` (one phase, short), `docs/phase N/phase-N-build-log.md` (every step in detail). `README.md` is the visitor's overview.
+Docs: `docs/project-plan.md` (the whole plan), `docs/phase-N/phase-N-core.md` (one phase, short), `docs/phase-N/phase-N-build-log.md` (every step in detail), `docs/setup.md` (setup, daily loop, secrets, troubleshooting). `README.md` is the visitor's overview.
+
+Layout: `src/analyst_agent/` (all logic), `databricks/` (notebooks, job and dashboard resources, one-time setup SQL; `databricks.yml` stays at the root), `semantic/`, `evals/`, `app/`, `tests/`, `docs/`. `private/` and `data/` are git-ignored, local only.
 
 ## Environment
 
 - Windows 11, PowerShell. Python 3.12+ with **uv** (`uv sync`, `uv run ...`).
 - Local tests run PySpark, which needs a **JDK 17 or 21** (see `tests/conftest.py`).
-- Databricks Free Edition, catalog `workspace`, schemas `bronze` / `silver` / `gold`. The Databricks CLI is logged in through `~/.databrickscfg`.
+- Databricks Free Edition, catalog `workspace`, schemas `bronze` / `silver` / `gold` (real data) and `demo_bronze` / `demo_silver` / `demo_gold` (synthetic demo, same code). The Databricks CLI is logged in through `~/.databrickscfg`.
 - GitHub repo `tthymept/Analyst-Agent` is **public**.
 
 ## Commands
 
 ```powershell
-uv run pytest                                  # all tests (~1 min, local Spark + agent tests)
+uv run pytest                                  # all tests (~1.5 min, local Spark + agent tests)
 uv run ask "How much did I spend in March 2026?"   # the analyst agent (add --sql to see its queries)
 uv run eval                                    # score the agent on evals/golden.yml (~6 min; --only q01,q05)
 uv run eval --genie                            # score the Genie space the same way (~20 min, paced)
 uv run streamlit run app/chat.py               # the chat page, on this laptop only (real data)
 databricks bundle validate                     # check the bundle (job + dashboard)
-gh workflow run ingest                         # pull the sheet now and rebuild bronze → silver → gold
+gh workflow run ingest                         # pull both sheets now and rebuild real, then demo
 gh run watch                                   # follow a GitHub Actions run
 ```
 
-A `git push` to `main` runs the tests, then `databricks bundle deploy`. The nightly `ingest` workflow (02:00 SGT, often 1–4 h late) pulls the sheet and runs the job.
+A `git push` to `main` runs the tests, then `databricks bundle deploy`. The nightly `ingest` workflow (02:00 SGT, often 1–4 h late) pulls the sheet and runs the job, then does the same for the demo sheet (`--dataset demo`, job parameter `dataset=demo`).
 
 ## Architecture rules
 

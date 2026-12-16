@@ -1,7 +1,7 @@
 """A simple chat page for the analyst agent. From the project folder:  uv run streamlit run app/chat.py
 
 Only the page lives here; the agent is `ask` in src. It shows real data, so it stays on this laptop
-(.streamlit/config.toml binds it to localhost). A public version waits for the synthetic dataset.
+(.streamlit/config.toml binds it to localhost). The public version, on the synthetic demo data, is Phase 4.
 """
 
 import time

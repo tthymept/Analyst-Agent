@@ -1,6 +1,6 @@
 # Phase 3: agent v1
 
-Status (15 Dec 2026): steps 0–8, 9a–9d and 10 done. On 6 Nov, agent **53/55**, Genie with the semantic layer (round B) **52/55**, Genie with tables only (round A) **31/55**. The agent passes the gate by one question, which is effectively a tie; decided 15 Dec to record it as a tie in step 12. Next: step 11, now a fake sheet through the real pipeline (decided 15 Dec, so the public demo in Phase 4 can use it). Databricks refused all compute from 6 Nov to 12 Dec, which paused the work; it's back. Full details of every step: `phase-3-build-log.md` in this folder.
+Status (16 Dec 2026): **Phase 3 done.** The gate ended in a tie: agent **53/55**, Genie with the semantic layer **52/55** (6 Nov). The main finding: the semantic layer is what matters, since it raised Genie from **31/55** to 52. A synthetic demo sheet now goes through the same pipeline every night into `demo_bronze` / `demo_silver` / `demo_gold`, ready for the Phase 4 public demo. Databricks refused all compute from 6 Nov to 12 Dec, which paused the work. Full details of every step: `phase-3-build-log.md` in this folder.
 
 ## What Phase 3 builds
 
@@ -53,11 +53,16 @@ Built one step at a time from step 6 on: Claude builds and explains, I test, the
      - 11c-1. `row_rules` switch in `silver_transactions.py`: the rules listed by tab and row in `rules.py` belong to the real sheet; the demo turns them off. Default on, so the real path is unchanged. Tests use it instead of a monkeypatch; one more test shows the real rules would misfire on the demo. **Done.**
      - 11c-2. Notebooks and job: a `dataset` job parameter (`real` by default / `demo`) picks the schemas and the switch, through `src/analyst_agent/datasets.py`. 5 tests; bundle validates. **Done** (the notebooks are first checked by the nightly run after the push).
      - 11c-3. `pull_sheet.py --dataset demo`: reads `DEMO_SHEET_ID`, uploads to the `demo_bronze` Volume. Without the option, nothing changes. 3 tests. **Done.**
-     - 11c-4. Create the demo schemas and Volume once (`setup/02_create_demo_schemas.sql`), add the `DEMO_SHEET_ID` GitHub secret, and the nightly workflow runs the demo after the real data.
-     - 11c-5. First demo run (asks first) and checks.
-12. Final check and wrap-up: record the Genie gate as a tie (53 vs 52), the main finding (the semantic layer raised Genie from 31 to 52), and the open items that move to Phase 4 and later.
+     - 11c-4. Create the demo schemas and Volume once (`databricks/setup/02_create_demo_schemas.sql`), add the `DEMO_SHEET_ID` GitHub secret, and the nightly workflow runs the demo after the real data. Schemas, Volume and secret created 16 Dec. **Done.**
+     - 11c-5. First demo run (16 Dec, `gh workflow run ingest`): every step green; the real tables rebuilt as before; the demo's silver matches a laptop build of the same seed row for row (1,390 transactions, same kinds and flags), 13 of 13 tab balances add up, 4 gold tables, 15 tracked months. **Done.**
+12. Wrap-up: the Genie gate recorded as a tie (53 vs 52), the main finding (the semantic layer raised Genie from 31 to 52), open items moved to Phase 4 and later, status lines updated in the plan and README. **Done** (16 Dec).
 
-Commit status: steps 1–5 in `602447a`. Step 0 (docs) is in the next commit.
+## Outcome
+
+- **Done when** "the agent beats Genie on the golden question set": **a tie**, 53 vs 52 of 55, one question apart, which is within the run-to-run noise (step 9d).
+- **What it shows:** the knowledge (semantic layer: definitions, rules, examples) matters more than the tool. Genie went from 31 to 52 with it; the agent reached 53. A company would get most of the value from writing down its metric definitions once, whichever assistant reads them.
+- **What the agent still adds:** it runs anywhere through one `chat` function, its guardrails are in code I can test, and the same evals score it. That's what Phase 4 puts in front of the public.
+- **Also built:** a local chat page, and a synthetic demo dataset through the real pipeline, so the demo shows the real cleaning, tests and living-spend rule.
 
 ## Decisions
 
@@ -70,12 +75,14 @@ Commit status: steps 1–5 in `602447a`. Step 0 (docs) is in the next commit.
 - **The Genie gate is a tie** (15 Dec): 53 vs 52 of 55 is within the noise. What it shows is that the semantic layer does most of the work.
 - **Fake data goes through the real pipeline** (step 11, 15 Dec): a fake sheet, not fake gold tables, so the demo proves the ingest, the data tests and the living-spend rule on data anyone can see.
 
-## Things to check during Phase 3
+## Things checked, and what moves on
 
-- **Agent identity:** `run_sql` runs with my own Databricks login. A read-only identity scoped to gold would be stronger. Not verified whether Free Edition supports one.
-- **Genie on Free Edition:** whether a Genie space can be created and queried in a way we can score.
-- **Answer stability:** with `temperature = 0` the same question should give the same SQL; not yet measured over many runs.
-- **Names in item text:** the model sees item names (some contain friends' names) inside Databricks. Fine for a Databricks-hosted model; must be tokenised before any outside model.
+- **Genie on Free Edition:** works from code and could be scored (step 9). Settled.
+- **Agent identity:** `run_sql` still runs with my own Databricks login. Moves to Phase 4 (the private app gets its own read-only identity, if Free Edition allows it).
+- **Answer stability:** not measured over many runs; q24 flips between pass and fail. Moves to Phase 5 (evals in CI, a `--repeat N` option).
+- **Per-month averages (q24):** a known weakness of the current model. Moves to Phase 6 (retrieved examples) or a model comparison.
+- **Free-text item names** ("public transport"): need `search_values`. Moves to Phase 6.
+- **Names in item text:** the model sees item names (some contain friends' names) inside Databricks. Fine for a Databricks-hosted model; must be tokenised before any outside model. Still holds.
 
 ## New ideas you'll meet
 

@@ -8,7 +8,7 @@ What each step changed, how to test it, and its commit. Built on 30 Oct 2026. Un
 
 ```
 silver.transactions
-  │   notebooks/gold/build_gold.py: read → call → test → write
+  │   databricks/notebooks/gold/build_gold.py: read → call → test → write
   ▼
 gold.py
   fact_transaction(silver)        silver + month, is_living_spend, is_payback, living_amount
@@ -18,7 +18,7 @@ gold.py
   gold_tests(...)                 the tables agree; no spend on an untracked day
   │
   ▼
-gold.* ──► dashboards/money.lvdash.json (SQL on gold) ──► AI/BI dashboard
+gold.* ──► databricks/dashboards/money.lvdash.json (SQL on gold) ──► AI/BI dashboard
        └─► the analyst agent (Phase 3)
 ```
 
@@ -54,8 +54,8 @@ Test: `uv run pytest` (updated tests: mid-tab family money is `funding`, interes
 
 ## Step 3: notebook and job task
 
-- `notebooks/gold/build_gold.py`: reads `silver.transactions`, builds the 4 tables, runs `gold_tests`, then overwrites `gold.*`.
-- `resources/sheet_pipeline.job.yml`: new task `gold_tables`, depending on `silver_transactions`.
+- `databricks/notebooks/gold/build_gold.py`: reads `silver.transactions`, builds the 4 tables, runs `gold_tests`, then overwrites `gold.*`.
+- `databricks/resources/sheet_pipeline.job.yml`: new task `gold_tables`, depending on `silver_transactions`.
 
 Test (after the push deploys):
 
@@ -99,8 +99,8 @@ Commit: `c3455b7` "Gold layer, funding and paybacks".
 A Databricks AI/BI dashboard is stored as one JSON file holding its **datasets** (SQL queries) and **widgets** (charts and their positions on a 6-column grid). This one was written as code, not by drag and drop:
 
 1. **Datasets:** 6 SQL queries on gold (headline numbers, monthly, by term, purchases by category, daily, money map), each run read-only on real data first.
-2. **`dashboards/money.lvdash.json`:** generated from those queries plus the widget specs: 3 counters, 4 bar charts, a Sankey, and a text header.
-3. **`resources/money.dashboard.yml`:** deploys the file, with `dataset_catalog` and `dataset_schema: gold`, so the SQL uses bare table names.
+2. **`databricks/dashboards/money.lvdash.json`:** generated from those queries plus the widget specs: 3 counters, 4 bar charts, a Sankey, and a text header.
+3. **`databricks/resources/money.dashboard.yml`:** deploys the file, with `dataset_catalog` and `dataset_schema: gold`, so the SQL uses bare table names.
 4. **`databricks.yml`:** a `warehouse_id` variable that **looks up** the warehouse by name, so no ID goes into the public repo.
 
 Check: `databricks bundle validate` → "Validation OK!"; after deploying, reading the dashboard back from the API showed all 6 datasets and 9 widgets stored, and the dashboard published.

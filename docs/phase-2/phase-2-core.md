@@ -34,10 +34,10 @@ Cashback and small gifts are income: they don't reduce it. In gold, each row car
 0. Decisions: funding vs income, one-offs, living-spend definition, paybacks (my answers on 30 Oct). **Done.**
 1. Silver changes: `txn_kind = 'funding'` (family money), income = interest/cashback/gifts only, other money in = `refund`; a tuition transfer listed as a one-off by row. **Done.**
 2. `src/analyst_agent/transform/gold.py`: the 4 tables, `is_living_spend`, `is_payback`, `living_amount`, and `gold_tests` (the 3 tables agree on total living spend; no transaction on an untracked day). **Done.**
-3. `notebooks/gold/build_gold.py` + job task `gold_tables` (after silver). **Done.**
+3. `databricks/notebooks/gold/build_gold.py` + job task `gold_tables` (after silver). **Done.**
 4. `tests/transform/test_gold.py`: made-up silver rows covering every kind of money. **Done.**
 5. The gate: monthly living spend vs the sheet's totals, every gap explained. **Done.**
-6. Dashboard: `dashboards/money.lvdash.json` (6 SQL datasets, 9 widgets), `resources/money.dashboard.yml`, warehouse looked up by name in `databricks.yml`. **Done.**
+6. Dashboard: `databricks/dashboards/money.lvdash.json` (6 SQL datasets, 9 widgets), `databricks/resources/money.dashboard.yml`, warehouse looked up by name in `databricks.yml`. **Done.**
 7. Review the dashboard in Databricks (especially the money map); polish in the UI; pull edits back with `databricks bundle generate dashboard`. **Open.**
 
 Commit status: `c3455b7` (steps 0–5), `f9e8c41` (step 6).

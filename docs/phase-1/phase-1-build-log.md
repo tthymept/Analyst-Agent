@@ -8,7 +8,7 @@ What each step changed, how to test it, and its commit. Steps 0–4 were built o
 
 ```
 bronze.sheet_rows (one row per sheet row, every snapshot, cells as JSON strings)
-  │   notebooks/silver/build_transactions.py: read → call → write
+  │   databricks/notebooks/silver/build_transactions.py: read → call → write
   ▼
 build_silver(bronze)              src/analyst_agent/transform/silver_transactions.py
   │   uses the rules in rules.py
@@ -77,8 +77,8 @@ Expect all tests to pass in about a minute.
 
 ## Step 4: notebook, job and deploy
 
-- `notebooks/silver/build_transactions.py`: reads `bronze.sheet_rows`, calls `build_silver`, runs `data_tests`, prints them, raises if any error-level test failed, then overwrites `silver.transactions`.
-- `resources/sheet_pipeline.job.yml`: task `bronze_load`, then `silver_transactions` (which depends on it). The notebook gets `src_path` so it can import the repo's `src/`.
+- `databricks/notebooks/silver/build_transactions.py`: reads `bronze.sheet_rows`, calls `build_silver`, runs `data_tests`, prints them, raises if any error-level test failed, then overwrites `silver.transactions`.
+- `databricks/resources/sheet_pipeline.job.yml`: task `bronze_load`, then `silver_transactions` (which depends on it). The notebook gets `src_path` so it can import the repo's `src/`.
 - `deploy.yml`: `uv run pytest` first (with Java 21), then `databricks bundle deploy`. A failing test deploys nothing.
 
 Test:

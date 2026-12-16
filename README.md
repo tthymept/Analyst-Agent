@@ -2,14 +2,22 @@
 
 A personal data platform: my expense tracker (Google Sheets) → Databricks (bronze / silver / gold) → dashboard → an LLM data-analyst agent that answers questions in plain English.
 
-Status: **Phase 2 in progress**. Phase 1 is done: `silver.transactions` is cleaned, tested, and its recomputed
-balance matches the sheet (`silver.balance_check`). Gold tables are built (`fact_transaction`, `dim_date`,
-`daily_living_spend`, `monthly_summary`) and monthly living spend reconciles with the sheet's own totals.
-The AI/BI dashboard **Money in Singapore** reads from gold. **Phase 3 in progress:** a first version of the
-analyst agent answers questions from the terminal. Next: the golden question set, to measure it.
+**Status (16 Dec 2026): Phases 0–3 done.** The pipeline cleans and tests the sheet every night, the gold tables
+reconcile with the sheet's own totals, an AI/BI dashboard reads from them, and the analyst agent answers questions
+with SQL it writes itself. **Next, Phase 4:** a public demo website on synthetic data, and a private app on my real data.
 
-**Docs:** the full plan is `docs/analyst-agent-project-plan.md`; each phase has a short overview
-(`docs/phase N/phase-N-core.md`) and a step-by-step build log (`docs/phase N/phase-N-build-log.md`).
+**Results so far**
+
+- **Agent vs Databricks Genie** on 55 golden questions (numbers, no-data traps, questions it should refuse):
+  agent **53/55**, Genie with the same semantic layer **52/55**, Genie with tables only **31/55**. A tie, and the
+  lesson: writing the metric definitions down once is what made both good.
+- **Pipeline:** every month's recomputed balance matches the sheet, or differs only by a sheet formula error that's
+  been found and explained.
+- **Demo data:** a synthetic sheet with my spending habits and my sheet's mess (none of my real items, amounts or
+  names) goes through the same pipeline every night; the first run matched a laptop build row for row.
+
+**Docs:** [`docs/`](docs/) holds the full plan (`project-plan.md`), a short overview and a step-by-step build log
+per phase (`phase-N/`), and [`setup.md`](docs/setup.md) for running it yourself.
 
 ## The big picture
 
@@ -28,28 +36,33 @@ flowchart LR
     end
     subgraph Google["📊 Google"]
         sheet[Expense sheet]
+        demo[Demo sheet<br/>synthetic]
     end
     subgraph Databricks["🧱 Databricks"]
-        volume[(Volume<br/>bronze.raw)]
-        job[sheet_pipeline job]
-        table[(bronze.sheet_rows)]
-        silver[(silver.transactions)]
+        volume[(Volumes<br/>bronze.raw, demo_bronze.raw)]
+        job[sheet_pipeline job<br/>dataset = real / demo]
+        layers[(bronze → silver → gold<br/>demo_bronze → … → demo_gold)]
+        dash[AI/BI dashboard]
+        model[Hosted LLM]
     end
+    agent[Analyst agent<br/>uv run ask, chat page]
 
     code -- git push --> repo
     repo --> deploy -- bundle deploy --> job
     repo --> ingest
     secrets -.-> deploy & ingest
-    sheet -- read-only API --> ingest
+    sheet & demo -- Sheets API --> ingest
     ingest -- upload JSON snapshot --> volume
     ingest -- bundle run --> job
-    volume --> job --> table --> silver
+    volume --> job --> layers --> dash
+    agent -- SQL on gold --> layers
+    agent <--> model
 ```
 
 | Platform | Its job | How it's linked |
 |---|---|---|
-| **Google Sheets** | Where I type my expenses (the source of truth) | A Google Cloud *service account* (a robot account) has **Viewer** access to the sheet. It can read, never edit. |
-| **GitHub** | Stores the code and runs the automation (GitHub Actions) | Holds 4 secrets that let it log in to Google and Databricks |
+| **Google Sheets** | Where I type my expenses (the source of truth), plus a synthetic demo sheet | A Google Cloud *service account* (a robot account) has **Viewer** access to my sheet, so it can read but never edit it. It's an Editor only on the demo sheet, which code rebuilds |
+| **GitHub** | Stores the code and runs the automation (GitHub Actions) | Holds 5 secrets that let it log in to Google and Databricks |
 | **Databricks** | Stores the data and runs the processing | GitHub logs in with a personal access token, deploys the job and starts it |
 | **Laptop / VS Code** | Where I write and test code | `git push` sends code to GitHub; the Databricks CLI lets me deploy and test directly |
 
@@ -65,13 +78,15 @@ Every night at 02:00 Singapore time:
 2. **Land.** It saves all of that as one JSON file (a *snapshot*) in the Databricks Volume
    `workspace.bronze.raw/google_sheets/`. A Volume is a folder for files.
 3. **Load (bronze, append).** It starts the Databricks job `sheet_pipeline`. Its first task
-   (`notebooks/bronze/load_snapshots.py`) **appends** any snapshot not loaded yet to `workspace.bronze.sheet_rows`,
+   (`databricks/notebooks/bronze/load_snapshots.py`) **appends** any snapshot not loaded yet to `workspace.bronze.sheet_rows`,
    one row per sheet row, unchanged. Snapshots already loaded are skipped, so re-running is safe.
-4. **Clean (silver, full rebuild).** The second task (`notebooks/silver/build_transactions.py`) rebuilds
+4. **Clean (silver, full rebuild).** The second task (`databricks/notebooks/silver/build_transactions.py`) rebuilds
    `workspace.silver.transactions` from scratch from the **newest** snapshot, runs data tests, and only overwrites
    the table if they pass. See [Silver: `transactions`](#silver-transactions).
-5. **Gold (full rebuild).** The third task (`notebooks/gold/build_gold.py`) rebuilds the gold tables from silver,
+5. **Gold (full rebuild).** The third task (`databricks/notebooks/gold/build_gold.py`) rebuilds the gold tables from silver,
    checks they agree with each other, and only then overwrites them. See [Gold](#gold-metrics-for-the-dashboard-and-the-agent).
+6. **Demo.** The same two steps run again for the synthetic demo sheet: `ingest-sheet --dataset demo`, then the
+   same job with `dataset=demo`, into `demo_bronze` → `demo_silver` → `demo_gold`. Same code, separate schemas.
 
 **Append or redo?** Both, on purpose. Bronze only ever grows: it keeps every daily snapshot, so you can see what
 the sheet looked like on any day, even after you edit old rows. Silver is thrown away and rebuilt each night from
@@ -171,7 +186,7 @@ warning. Some `Correction` rows exist only to patch these formula errors, so the
 | **PySpark** | The cleaning logic (`src/analyst_agent/transform/`). Runs on Databricks serverless, and on a local Spark for tests |
 | **pytest** + **JDK 21** | Tests the cleaning logic locally and on GitHub before every deploy |
 | **GitHub CLI (`gh`)** | Sets secrets and runs workflows from the terminal |
-| **Databricks CLI** | Deploys the *bundle* (`databricks.yml` + `resources/`) and runs jobs |
+| **Databricks CLI** | Deploys the *bundle* (`databricks.yml` + `databricks/resources/`) and runs jobs |
 | **GitHub Actions** | The automation: `deploy.yml` and `ingest.yml` |
 | **Google Sheets API** | Reads the sheet (read-only scope) |
 | **Databricks Free Edition** | Unity Catalog (catalog `workspace`), Volumes, Delta tables, serverless jobs |
@@ -203,8 +218,8 @@ If not, the job fails and the previous gold tables are kept.
 each tab's `Total` formula subtracts rows by hand, and it counts purchases, not paybacks. Every monthly gap is
 explained: `Correction` rows (the sheet counts them, living spend doesn't); paybacks (living spend nets them,
 the sheet doesn't); in 11/25 a `Total` formula that subtracts 7 ordinary meals (stale row numbers copied from
-another month); in 1/26 a reimbursable S$15.90 the sheet kept; in 9/25 a shared S$9.60 meal the sheet left out
-with no payback recorded; and in 8/26 the sheet leaves out two shared meals in full, where gold counts my share.
+another month); in 1/26 a reimbursable row the sheet kept; in 9/25 a shared meal the sheet left out with no payback
+recorded; and in 8/26 the sheet leaves out two shared meals in full, where gold counts my share.
 
 ## Dashboard: Money in Singapore
 
@@ -216,7 +231,7 @@ only from `gold`, on the Serverless Starter Warehouse.
 - Living spend per day: gaps are days in Thailand, not S$0
 - Money map (Sankey): spend type (living / tuition & hall / work money) → category
 
-**Where it's defined:** `dashboards/money.lvdash.json` holds every SQL dataset and chart; `resources/money.dashboard.yml`
+**Where it's defined:** `databricks/dashboards/money.lvdash.json` holds every SQL dataset and chart; `databricks/resources/money.dashboard.yml`
 deploys it (catalog and schema are set there, so the SQL uses bare table names). To change it, edit it in the
 Databricks UI, then pull your edits back into the repo and commit them:
 
@@ -255,187 +270,57 @@ query goes back to the model as an error so it can fix it.
 **Model check (Oct 30):** on 4 test questions, Qwen 3.5, GPT-OSS 120B and Llama 4 Maverick got every number right.
 Llama 4 broke one rule (said "S$0" for a month with no data); Llama 3.3 70B got the first question wrong.
 
+**Evals:** `evals/golden.yml` has 55 questions in 7 groups, each with a reference SQL query; the expected answer is
+computed from gold at eval time, so no real numbers are stored in the repo. `uv run eval` scores the agent,
+`uv run eval --genie` scores a Databricks Genie space on the same questions. Results: agent 53/55, Genie with the
+semantic layer 52/55, Genie with tables only 31/55.
+
+**Chat page:** `uv run streamlit run app/chat.py` opens a chat on this laptop only (it shows real data).
+
+## Demo dataset (synthetic)
+
+`src/analyst_agent/demo/fake_sheet.py` makes a fake money-tracker workbook from a seed. It copies how my real
+sheet *behaves* (purchases per day, three quarters food, busier weekends, regular bills, and the mess: text dates,
+swapped day and month, typos, wrong categories, sums typed as formulas, a hand-made Total row) from counts and
+shares, and makes up everything else (items, prices, names, dates). `write_sheet.py` puts it in a Google Sheet with
+an About tab that says so, and the nightly run takes it through the same pipeline into the `demo_*` schemas. Phase 4
+builds the public website on `demo_gold`.
+
 ## Repo layout
 
 Rule of thumb: **logic lives in `src/`, notebooks only read → call → write.** That way the logic can be
 tested on a laptop, and the notebooks stay short.
 
 ```
-src/analyst_agent/
-  ingest/pull_sheet.py               Google Sheet -> JSON snapshot in the Volume       (runs on GitHub)
-  transform/silver_transactions.py   bronze -> silver cleaning, one function per step  (runs on Databricks)
-  transform/gold.py                  silver -> gold tables and metric definitions      (runs on Databricks)
+src/analyst_agent/                   the logic, tested on a laptop
+  datasets.py                        real or demo -> schema names (bronze or demo_bronze, ...)
+  ingest/pull_sheet.py               Google Sheet -> JSON snapshot in a Volume              (runs on GitHub)
+  transform/silver_transactions.py   bronze -> silver cleaning, one function per step       (runs on Databricks)
+  transform/gold.py                  silver -> gold tables and metric definitions           (runs on Databricks)
   transform/rules.py                 the business rules: patterns, categories, one-offs. Edit this file first
-  agent/loop.py                      the analyst agent: tool-calling loop + model           (runs on your laptop)
-  agent/tools.py                     semantic layer, SQL guardrails, run_sql
-  agent/cli.py                       `uv run ask "..."`
+  agent/loop.py, tools.py, cli.py    the analyst agent: loop + model, guardrails + run_sql, `uv run ask`
+  agent/evals.py, genie.py           the eval runner and the Genie baseline
+  demo/fake_sheet.py, write_sheet.py the synthetic workbook and the writer that puts it in a Google Sheet
+databricks/                          everything Databricks runs or deploys
+  notebooks/                         bronze, silver, gold: each one reads -> calls src/ -> tests -> writes
+  resources/                         the job (bronze -> silver -> gold, dataset parameter) and the dashboard
+  dashboards/money.lvdash.json       the dashboard itself: SQL datasets + chart layout
+  setup/                             one-time SQL: the schemas and Volumes (real, then demo)
+databricks.yml                       the bundle: what to deploy (no workspace URL, the repo is public)
 semantic/money.yml                   the semantic layer: tables, columns, metrics, rules, examples
-notebooks/
-  bronze/load_snapshots.py           snapshot JSON -> bronze.sheet_rows
-  silver/build_transactions.py       bronze -> silver.transactions + silver.balance_check, via src/ + data tests
-  gold/build_gold.py                 silver -> gold tables, via src/ + gold tests
-resources/sheet_pipeline.job.yml     the Databricks job: bronze, then silver, then gold
-resources/money.dashboard.yml        the AI/BI dashboard resource
-dashboards/money.lvdash.json         the dashboard itself: SQL datasets + chart layout
-databricks.yml                       Databricks Asset Bundle: what to deploy (no workspace URL, the repo is public)
-tests/transform/                     pytest on a small fake workbook with the same quirks (no real data)
-tests/agent/                         guardrail and loop tests, with a fake model (no network)
-setup/                               one-time SQL: creates schemas and the Volume
-.github/workflows/                   deploy (test, then deploy) + daily ingest
+evals/golden.yml                     55 golden questions with reference SQL
+app/chat.py                          the local chat page (Streamlit)
+tests/                               pytest: transform, agent, demo, ingest (fake data, no network)
+docs/                                the plan, a core file and build log per phase, setup.md
+.github/workflows/                   deploy (test, then deploy) + nightly ingest (real, then demo)
 .env.example                         template for local secrets
 ```
 
-Everything is stored in this repo. Databricks only gets a copy: `databricks bundle deploy` uploads `notebooks/`,
-`src/` and the job definitions to your user folder (`.bundle/analyst_agent/dev`). Never edit them there, the next
-deploy overwrites them.
+Everything is stored in this repo. Databricks only gets a copy: `databricks bundle deploy` uploads
+`databricks/notebooks/`, `src/` and the job definitions to your user folder (`.bundle/analyst_agent/dev`). Never
+edit them there, the next deploy overwrites them.
 
-## Setup from scratch (one time, about 2–3 hours)
+## Run it yourself
 
-### 1. Install tools
-
-```powershell
-winget install Git.Git
-winget install Microsoft.VisualStudioCode
-winget install Python.Python.3.12
-winget install astral-sh.uv
-winget install GitHub.cli
-winget install Databricks.DatabricksCLI
-```
-
-Close and reopen PowerShell **and fully quit VS Code** afterwards, or new commands show *"not recognized"*.
-Quick fix in an open terminal:
-
-```powershell
-$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
-```
-
-Then set your Git identity. Use your GitHub **noreply** address so your real email stays out of a public repo
-(GitHub → Settings → Emails → *Keep my email addresses private* shows it):
-
-```powershell
-git config --global user.name "<name>"
-git config --global user.email "<id>+<username>@users.noreply.github.com"
-```
-
-### 2. Databricks workspace
-
-1. **Catalog** (left sidebar): check that the catalog is called `workspace`. If not, change `default:` in `databricks.yml` and `USE CATALOG` in the SQL file.
-2. **SQL Editor**: paste `setup/01_create_schemas.sql` and **Run all**. This creates the `bronze` / `silver` / `gold` schemas and the `bronze.raw` Volume.
-3. **Avatar → Settings → Developer → Access tokens → Generate new token** (90 days). Copy the `dapi…` value: it's shown only once.
-   Set a calendar reminder for day 85 to renew it.
-
-### 3. Repo and Python environment
-
-```powershell
-gh repo clone tthymept/Analyst-Agent
-cd Analyst-Agent
-uv sync                                                    # creates .venv from uv.lock
-uv run python -c "import analyst_agent.ingest.pull_sheet; print('ok')"
-code .
-```
-
-In VS Code: **Ctrl+Shift+P → Python: Select Interpreter → `.venv`**.
-In the GitHub repo: **Settings → Code security → turn on Secret scanning and Push protection**.
-
-### 4. Connect the Databricks CLI
-
-```powershell
-databricks configure --host https://<workspace>.cloud.databricks.com --token
-# paste the dapi... token (nothing shows while you paste, that's normal). Saved to ~/.databrickscfg, outside the repo.
-
-databricks current-user me          # prints your email: login works
-databricks bundle validate          # "Validation OK!"
-databricks bundle deploy               # creates the job "[dev <you>] sheet_pipeline"
-databricks bundle run sheet_pipeline   # bronze, then silver
-```
-
-### 5. Google service account
-
-1. Make sure the sheet is a **native Google Sheet**, with no grey `.XLSX` badge. If it has one: **File → Save as Google Sheets**.
-2. Copy the **sheet ID** from the URL: `docs.google.com/spreadsheets/d/<SHEET_ID>/edit`.
-3. [console.cloud.google.com](https://console.cloud.google.com) → **New project** (no billing needed).
-4. **APIs & Services → Library → Google Sheets API → Enable**.
-5. **IAM & Admin → Service Accounts → Create** (`sheet-reader`, skip the optional steps). Copy its email.
-6. Open it → **Keys → Add key → JSON**. A key file downloads. Treat it like a password.
-7. In the sheet: **Share** → paste the service-account email → **Viewer** → untick Notify → Share.
-
-### 6. GitHub secrets and the first run
-
-Run **one line at a time**. A long pasted line can wrap and break.
-
-```powershell
-gh auth login
-gh secret set DATABRICKS_HOST       # paste https://<workspace>.cloud.databricks.com
-gh secret set DATABRICKS_TOKEN      # paste the dapi... token
-gh secret set SHEET_ID              # paste the sheet ID
-$key = Get-Content "$HOME\Downloads\<your-real-key-file-name>.json" -Raw
-$key | gh secret set GOOGLE_SA_JSON
-Remove-Variable key
-gh secret list                      # should show all 4 names
-```
-
-Then **delete the key file** from Downloads. It now lives only in GitHub Secrets.
-
-```powershell
-gh workflow run deploy
-gh run watch
-gh workflow run ingest
-gh run watch
-```
-
-Check in the Databricks SQL Editor:
-
-```sql
-SELECT tab, count(*) AS rows, count(DISTINCT snapshot_file) AS snapshots
-FROM workspace.bronze.sheet_rows
-GROUP BY tab ORDER BY tab;
-```
-
-You should see 15 tabs: one per month (`8/25` … `10/26`) plus `EMPTY` and `EMPTY2`. Run `ingest` again: each tab should then show 2 snapshots and no duplicates.
-
-### Phase 0 checklist
-
-- [x] `databricks bundle deploy` works from VS Code
-- [x] `deploy` workflow is green
-- [x] `ingest` workflow is green, and `bronze.sheet_rows` has 15 tabs
-- [x] A second `ingest` adds one snapshot without duplicating earlier ones
-- [x] Key file deleted, token-renewal reminder set
-
-## Daily development loop
-
-1. Edit in VS Code. For cleaning changes, start with `src/analyst_agent/transform/rules.py`.
-2. Test locally: `uv run pytest` (about 30 s; needs a JDK 17 or 21, see `tests/conftest.py`).
-3. Test on Databricks: `databricks bundle deploy`, then `databricks bundle run sheet_pipeline`.
-4. When it works: `git add`, `git commit`, `git push`. GitHub runs the tests again, then deploys the same thing.
-5. The tables pick up the new code at 02:00 SGT. To rebuild now: `gh workflow run ingest`, then `gh run watch`.
-
-To run the sheet puller locally, copy `.env.example` to `.env`, fill it in, and run `uv run ingest-sheet`.
-
-## Where every secret lives
-
-No data and no credentials are in this repo. `.gitignore` blocks `.env`, key files, `.xlsx` and `.csv`.
-
-| Secret | Lives in | Used by | Renew |
-|---|---|---|---|
-| Databricks token | `~/.databrickscfg` + GitHub Secret `DATABRICKS_TOKEN` | CLI, both workflows | Every 90 days (update **both** places) |
-| Google service-account key | GitHub Secret `GOOGLE_SA_JSON` only | `ingest` | If leaked, or yearly |
-| Sheet ID | GitHub Secret `SHEET_ID` | `ingest` | If you switch sheets |
-| Workspace URL | `~/.databrickscfg` + GitHub Secret `DATABRICKS_HOST` | Everything | Never |
-
-Workflow logs are public on a public repo, so the code prints only counts, never amounts.
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| `databricks` / `gh` *is not recognized* | The terminal predates the install. Reload PATH (step 1) or fully restart VS Code |
-| `Illegal characters in path` with `<key-file>` | `<...>` is a placeholder. Replace it with the real file name |
-| `must pass name argument` | The line wrapped when pasted. Run it as two shorter lines |
-| A secret set after an error may be **empty** | Set it again; `gh secret list` only shows names, not values |
-| `403 The caller does not have permission` | Share the sheet (Viewer) with the exact `…iam.gserviceaccount.com` email |
-| `This operation is not supported for this document` | The file is an .xlsx in Drive. **File → Save as Google Sheets** |
-| `Google Sheets API has not been used in project` | Enable the API, wait 2 minutes, retry |
-| `Invalid access token` / 401 | Token expired or has a stray space. Make a new one and update both places |
-| `Volume ... does not exist` | Run `setup/01_create_schemas.sql` |
-| Compute quota exceeded | Free Edition daily limit. Wait until tomorrow |
-| `bundle run` says the job isn't found | Run `databricks bundle deploy` first |
+Setup from scratch, the daily development loop, where every secret lives and troubleshooting:
+**[docs/setup.md](docs/setup.md)**.

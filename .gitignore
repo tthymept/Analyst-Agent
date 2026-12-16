@@ -12,6 +12,8 @@ data/
 snapshot_*.json
 # Anything with real numbers, e.g. evals/golden-answers.private.md
 *.private.*
+# My own local files (real-data workbook, old notes): never committed
+private/
 
 # Databricks bundle cache
 .databricks/
