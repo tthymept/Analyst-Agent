@@ -21,6 +21,7 @@ from analyst_agent.agent.grounding import unsupported_numbers
 
 DEFAULT_MODEL = "databricks-qwen35-122b-a10b"  # best of the free Databricks models on our first questions
 MAX_STEPS = 8
+HISTORY_TURNS = 3  # earlier questions and answers the model sees, for follow-ups ("and in April?")
 
 SYSTEM_PROMPT = """You are a careful data analyst answering questions about the user's own data.
 
@@ -125,15 +126,32 @@ def call_tool(name: str, args: dict) -> dict | list | str:
 
 
 def finish(answer: Answer, question: str) -> Answer:
-    """Check the final text against the query results."""
+    """Check the final text against the query results. `question` also holds the earlier turns' text, so a
+    number repeated from an earlier answer counts as backed."""
     results = [{"rows": q.rows} for q in answer.queries]
     answer.unsupported = unsupported_numbers(answer.text, results, question) if answer.error is None else []
     return answer
 
 
-def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool) -> Answer:
+def history_messages(history: list[dict] | None) -> list[dict]:
+    """The last few turns as chat messages: each question, then its answer with the SQL it ran, so a
+    follow-up can reuse the query. Old result rows are left out: a follow-up that needs numbers queries again."""
+    messages = []
+    for turn in (history or [])[-HISTORY_TURNS:]:
+        sql = "\n".join(turn.get("sql") or [])
+        answer = turn.get("text", "") + (f"\n\n(SQL I ran for this answer:\n{sql})" if sql else "")
+        messages += [{"role": "user", "content": turn["question"]}, {"role": "assistant", "content": answer}]
+    return messages
+
+
+def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool,
+        history: list[dict] | None = None) -> Answer:
+    """Answer one question. `history`: earlier turns ({question, text, sql}), oldest first, for follow-ups."""
     chat = chat or databricks_chat()
-    messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": question}]
+    earlier = history_messages(history)
+    messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}, *earlier,
+                            {"role": "user", "content": question}]
+    context = " ".join([m["content"] for m in earlier] + [question])  # numbers already said count as backed
     answer = Answer(text="")
 
     for answer.steps in range(1, MAX_STEPS + 1):
@@ -143,7 +161,7 @@ def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool)
         except Exception as e:  # noqa: BLE001 - network, quota, a blocked workspace: say so instead of crashing
             answer.error = plain_error(e)
             answer.text = "Sorry, I couldn't reach the language model just now. Please try again in a minute."
-            return finish(answer, question)
+            return finish(answer, context)
         finally:
             answer.model_seconds += time.perf_counter() - start
         calls = message.get("tool_calls") or []
@@ -156,7 +174,7 @@ def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool)
                                  "Answer the question now, using the query results above."})
                 continue
             answer.text = content.strip()
-            return finish(answer, question)
+            return finish(answer, context)
 
         for call in calls:
             name = call["function"]["name"]
@@ -180,4 +198,4 @@ def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
 
     answer.text = "I couldn't finish within the step limit. Try asking a narrower question."
-    return finish(answer, question)
+    return finish(answer, context)

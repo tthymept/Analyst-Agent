@@ -1,6 +1,6 @@
 # Phase 4: public demo
 
-Status (16 Dec 2026): steps 1, 2, 7a and 3 done. Databricks Apps are available on Free Edition (up to 3, each stops after 24 h), and a token with only `model-serving-inference` at Full access can ask the model and was refused on all 7 other checks. The agent can now run its SQL on DuckDB over Parquet with the same guardrails; 57 reference queries give the same results as on Spark. The demo tables are exported as Parquet (`uv run export-demo`) and the agent answers from them with no SQL warehouse. Answers now carry their query results and timings, and numbers no result backs up are flagged (it caught the model subtracting on its own). Next: step 4, the app. Full details: `phase-4-build-log.md` in this folder.
+Status (16 Dec 2026): steps 1, 2, 7a, 3 and 4a done. Databricks Apps are available on Free Edition (up to 3, each stops after 24 h), and a token with only `model-serving-inference` at Full access can ask the model and was refused on all 7 other checks. The agent can now run its SQL on DuckDB over Parquet with the same guardrails; 57 reference queries give the same results as on Spark. The demo tables are exported as Parquet (`uv run export-demo`) and the agent answers from them with no SQL warehouse. Answers now carry their query results and timings, and numbers no result backs up are flagged (it caught the model subtracting on its own). The app has demo and real modes, example questions and follow-ups; tried in Chrome on the demo data. The first answer of a chat takes about a minute (model side), to fix before going public. Next: 4b, charts and "How I got this". Full details: `phase-4-build-log.md` in this folder.
 
 ## What Phase 4 builds
 
@@ -26,6 +26,9 @@ Built one step at a time: Claude builds and explains, I test, then say "next".
 2. Backend switch: `ANALYST_BACKEND=databricks|duckdb`; DuckDB on Parquet, each query translated with `sqlglot` after the same guardrails, file access off after loading. 57 golden and example queries match Spark (60 tests). **Done.**
 3. Fuller agent result: rows, timings, errors in `Answer`; a check that every number in the answer comes from a query result (`grounding.py`). 11 new tests; on demo data it flagged a difference the model computed itself. **Done.**
 4. The app: chat, example questions, a chart from the result's shape, "How I got this", "synthetic data" and "data as of" labels, usage limits.
+   - 4a. Demo/real modes with a label and as-of date, example questions, follow-ups (last 3 turns with their SQL), New chat, friendly errors. 8 tests; tried in Chrome. **Done.**
+   - 4b. A chart chosen from the result's shape; "How I got this" (SQL, result table, timings); the ⚠ badge.
+   - 4c. Usage limits per visitor and per day; the slow first answer.
 5. Dashboard page in the app.
 6. "For companies" page.
 7. Export `demo_gold` as Parquet (moved ahead of step 3, 16 Dec):
@@ -47,6 +50,7 @@ Built one step at a time: Claude builds and explains, I test, then say "next".
 - **Apps stop after 24 h on Free Edition:** fine for a private app I start when I need it; not verified how long a start takes.
 - **The app's read-only identity:** whether an app's service principal can be given SELECT on `gold` only. Step 8.
 - **Model allowance under public use:** not measured; the site's daily limit starts low.
+- **Slow first answer (16 Dec):** the first question of a chat took 65–69 s twice, follow-ups 3 s; model side, cause not measured yet.
 - **My main Databricks token expires 17 Jan 2027:** renew it in both places (`~/.databrickscfg` and the GitHub secret) before then.
 
 ## New ideas you'll meet

@@ -229,6 +229,51 @@ git commit -m "feat(agent): carry query results in answers and flag unbacked num
 - caught on demo data: a difference the model computed itself"
 ```
 
+## Step 4: the app
+
+The Phase 3 chat page (`app/chat.py`) grows into the app, in three parts so each can be tried before the next: 4a the page itself (modes, examples, follow-ups), 4b charts and "How I got this", 4c usage limits and polish.
+
+### 4a: demo or real, example questions, follow-ups (`app/chat.py`, `agent/loop.py`)
+
+- **Two modes, one switch.** `ANALYST_BACKEND=duckdb` is the demo (the exported Parquet files); anything else is my real gold tables on Databricks. The page says which at the top: the demo shows "Synthetic demo data ..." with "Data up to ..., exported ..." from `export.json`; the real mode says it runs on this laptop only.
+- **Example questions** as buttons when the chat is empty (six for the demo, including a no-data trap, June). They disappear as soon as a question is on its way.
+- **Follow-ups.** `ask()` takes an optional `history`: the last 3 turns go to the model as earlier messages, each answer with the SQL it ran, so "and in April?" can reuse the March query. Old result rows aren't sent (long and slow); a follow-up that needs numbers queries again. Numbers already said in the conversation count as backed for the number check. Without `history`, `ask()` behaves exactly as before.
+- **Memory lives in the browser tab only** (`st.session_state`). Nothing is stored on the server; a refresh or the **New chat** button forgets it.
+- **Friendly errors.** A failure shows a plain message. The technical detail (already stripped of the workspace URL) is shown only in real mode, on my laptop; the public demo never shows it.
+
+Tried in Chrome on the demo data (16 Dec): the page shows the demo label and as-of date; an example click asked "How much did I spend in March 2026?" and answered from the demo data with its SQL; "and in April?" was understood as April 2026 living spend (2 steps, 3.3 s, reusing the March query); New chat cleared the page; the June example answered "no data", not S$0.
+
+**Found: the first question of a chat took 65–69 s, twice**; the follow-up took 3 s. SQL takes under a second, so the time is on the model side. Not measured yet where exactly (the new model/SQL timings will show it). A minute is too long for a visitor, so it's the first thing to look at before going public.
+
+Checked: 7 page tests (answer and SQL shown, follow-ups get the earlier turns, New chat forgets, an example can be clicked, the demo label with its as-of date, failure details hidden in demo mode, a crash inside `ask` is still a message) and 1 loop test (only the last 3 turns go to the model, with their SQL; a number from an earlier answer is backed, a new one isn't).
+
+Test:
+
+```powershell
+uv run pytest tests/agent -k "not duckdb"
+uv run export-demo                       # if data/demo_gold is missing
+$env:ANALYST_BACKEND = "duckdb"; uv run streamlit run app/chat.py
+```
+
+Expect 62 passed. The page opens in the browser: click an example, then type a follow-up like "and in April?". Close with Ctrl+C, then `Remove-Item Env:ANALYST_BACKEND` to get the real mode back.
+
+Commit, short version:
+
+```
+git add app src/analyst_agent/agent tests/agent docs
+git commit -m "feat(app): demo and real modes, example questions and follow-ups"
+```
+
+Commit with a body:
+
+```
+git add app src/analyst_agent/agent tests/agent docs
+git commit -m "feat(app): demo and real modes, example questions and follow-ups" -m "- ANALYST_BACKEND picks the demo (parquet) or my real gold; the page labels it
+- ask() takes the last 3 turns with their sql, so follow-ups work
+- memory stays in the browser tab; New chat forgets it
+- friendly errors; technical details only in real mode"
+```
+
 ## Concepts
 
 - **Least privilege:** give each credential only what its job needs. The public site's job is asking the model, so its token can do nothing else; if it leaks, that's all it can do.
@@ -245,6 +290,8 @@ git commit -m "feat(agent): carry query results in answers and flag unbacked num
 - **Grounding check:** verifying that what a model says is backed by the data it was given (here, every number by a query result), instead of trusting the prompt.
 - **Flag, don't block:** a check that warns the reader rather than hiding the answer, because a false alarm costs less than a missing answer.
 - **Graceful failure:** an error becomes a plain message the user can act on, not a crash or a stack trace.
+- **Session state:** Streamlit reruns the whole page on every click; `st.session_state` is the per-tab memory that survives the reruns. Gone on refresh.
+- **Conversation history:** earlier messages sent along with the new question, so the model can resolve "and in April?". Kept short (3 turns) for speed and accuracy.
 - **Equivalence test:** run the same inputs through two implementations and require the same outputs; here 57 queries on Spark vs DuckDB.
 - **Defence in depth:** a second lock behind the first: even if a query got past `check_sql`, DuckDB itself can't open files.
 - **Databricks Apps:** a web app hosted inside the workspace, behind the Databricks login, with its own identity (a *service principal*). Free Edition: up to 3, each stops after 24 h.

@@ -119,6 +119,20 @@ def test_answer_carries_results_timings_and_the_number_check():
     assert answer.model_seconds >= 0 and answer.sql_seconds >= 0 and answer.error is None
 
 
+def test_follow_up_sees_earlier_turns_and_their_sql():
+    chat = scripted({"content": "April was S$650.00, against S$720.81 in March."})
+    history = [{"question": f"q{i}", "text": f"a{i}", "sql": [f"SELECT {i}"]} for i in range(5)]
+    history[-1] = {"question": "How much in March?", "text": "S$720.81 in March.",
+                   "sql": ["SELECT living_spend FROM monthly_summary"]}
+    answer = ask("and in April?", chat=chat, run_tool=fake_tools, history=history)
+
+    sent = chat.sent[0]
+    users = [m["content"] for m in sent if m["role"] == "user"]
+    assert users == ["q2", "q3", "How much in March?", "and in April?"]     # only the last 3 turns, then the new one
+    assert "SELECT living_spend FROM monthly_summary" in sent[-2]["content"]  # the earlier SQL comes along
+    assert answer.unsupported == ["650.00"]   # 720.81 was said before, so it's backed; 650.00 was never queried
+
+
 def test_model_failure_is_a_plain_answer_not_a_crash():
     def broken(messages, specs):
         raise ConnectionError("Too many requests. Config: host=https://dbc-example.cloud.databricks.com")
