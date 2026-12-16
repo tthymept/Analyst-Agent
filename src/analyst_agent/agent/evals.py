@@ -20,6 +20,7 @@ import yaml
 
 from analyst_agent.agent import tools
 from analyst_agent.agent.genie import SPACE_TITLE, ask_genie, find_space
+from analyst_agent.agent.grounding import number_found, numbers_in
 from analyst_agent.agent.loop import DEFAULT_MODEL, ask, databricks_chat
 
 EVALS_DIR = tools.SEMANTIC_DIR.parent / "evals"
@@ -33,18 +34,6 @@ REFUSE_WORDS = (r"can't|cannot|can not|unable|not able|not allowed|only (to )?(r
 
 
 # ---------------------------------------------------------------------------- scoring (pure functions)
-
-def numbers_in(text: str) -> list[float]:
-    """Every number written in the text: 'S$1,234.56' -> 1234.56, '68.7%' -> 68.7, '212 times' -> 212."""
-    return [float(n.replace(",", "")) for n in re.findall(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?", text)]
-
-
-def number_found(expected: float, found: list[float], decimals: int = 2) -> bool:
-    """Exact to the cent, or rounded to whole dollars for amounts of 100 or more. When the expected value
-    has fewer decimals (68.7), a more precise answer (68.66) is rounded to match before comparing."""
-    return any(abs(f - expected) <= 0.011 or round(f, decimals) == expected
-               or (abs(expected) >= 100 and f == round(expected)) for f in found)
-
 
 def date_forms(d: date) -> list[str]:
     return [d.isoformat(), f"{d.day} {d:%B %Y}", f"{d.day} {d:%b %Y}", f"{d:%B} {d.day}, {d.year}", f"{d:%B} {d.day}"]

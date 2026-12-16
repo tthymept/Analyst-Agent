@@ -37,7 +37,13 @@ def main() -> None:
                                 title=f"SQL query {i}", title_align="left", border_style="magenta"))
 
     console.print(Panel(Markdown(answer.text), title="Answer", title_align="left", border_style="green"))
-    console.print(f"[dim]{answer.steps} tool steps · {seconds:.1f} s[/dim]")
+    if answer.unsupported:
+        console.print(f"[yellow]⚠ {len(answer.unsupported)} number(s) not found in any query result: "
+                      f"{', '.join(answer.unsupported)}[/yellow]")
+    if answer.error:
+        console.print(f"[red]{answer.error}[/red]")
+    console.print(f"[dim]{answer.steps} tool steps · {seconds:.1f} s "
+                  f"(model {answer.model_seconds:.1f} s, SQL {answer.sql_seconds:.1f} s)[/dim]")
 
 
 if __name__ == "__main__":

@@ -182,6 +182,53 @@ git commit -m "feat(demo): export demo gold as parquet for the duckdb backend" -
 - agent answered from the export with ANALYST_BACKEND=duckdb"
 ```
 
+## Step 3: a fuller answer, and every number checked (`agent/loop.py`, `agent/grounding.py`)
+
+The app needs more than the answer's text, and "the model never does arithmetic" was only a line in the prompt.
+
+**`Answer` now carries** (the old `text`, `sql`, `steps` are unchanged, so the CLI, evals and chat page keep working):
+
+| Field | What | For |
+| --- | --- | --- |
+| `queries` | each query that ran, with its columns, rows and time | the app's chart and "How I got this" table |
+| `model_seconds`, `sql_seconds` | time waiting for the model / running SQL | a health page later; `uv run ask` prints both |
+| `error` | the model or a tool failed, in one plain line (no workspace URL) | the app shows a friendly message instead of crashing |
+| `unsupported` | numbers in the text that no query result backs up | a warning badge in the app; `uv run ask` prints it |
+
+**The number check** (`grounding.py`): every number written in the answer must appear in a query result, to the cent or rounded the way the answer writes it (S$1,235 for 1234.56, 68.7% for 68.66), with a result's dates split into year, month and day, the question's own numbers, and a sign flipped in words ("S$12.50 more" for −12.5). Always allowed, as context rather than figures: whole numbers 0–10 ("top 3") and years written as years ("January–May 2026", but not "S$2026"). It flags; it doesn't block. The evals now use the same number reader, so there's one definition.
+
+**Errors no longer crash the loop:** a failed model call (network, quota, a blocked workspace) returns an answer saying so; a tool that raises sends the error back to the model, like a bad query does.
+
+**Tried on the demo data** (DuckDB backend, 16 Dec), 7 questions. The first run flagged "2026" in "Y1S2 (January–May 2026)", context the model added from the semantic layer, so years are now allowed. After that, one flag, and a real one: "I spent more per day in Y1S1 (S$26.74) than in Y1S2 (S$24.16), **by S$2.58**". The model subtracted itself instead of asking SQL. The number happens to be right, but it's exactly what the rule forbids, and now it's visible.
+
+Checked: 8 grounding tests (copied, rounded, sign-flipped, computed-by-the-model, made-up, dates, years, no results) and 3 new loop tests (results and timings carried and a made-up number flagged; a model failure gives a plain answer without the workspace URL; a tool crash goes back to the model). Also seen: the first model call of the day took 70 s, the rest 4–6 s, so the app should say it's thinking.
+
+Test:
+
+```powershell
+uv run pytest tests/agent -k "not duckdb"
+$env:ANALYST_BACKEND = "duckdb"; uv run ask "Did I spend more per day in Y1S1 or Y1S2, and by how much?"; Remove-Item Env:ANALYST_BACKEND
+```
+
+Expect 59 passed (about 3 s). The question may or may not show the ⚠ line, depending on whether the model asks SQL for the difference this time; the time line now splits model and SQL.
+
+Commit, short version:
+
+```
+git add src/analyst_agent/agent tests/agent docs
+git commit -m "feat(agent): carry query results in answers and flag unbacked numbers"
+```
+
+Commit with a body:
+
+```
+git add src/analyst_agent/agent tests/agent docs
+git commit -m "feat(agent): carry query results in answers and flag unbacked numbers" -m "- Answer adds queries (rows, time), model/sql seconds, error, unsupported numbers
+- grounding.py: each number must come from a result, the question or a date
+- model and tool failures become plain answers, never a crash or a workspace url
+- caught on demo data: a difference the model computed itself"
+```
+
 ## Concepts
 
 - **Least privilege:** give each credential only what its job needs. The public site's job is asking the model, so its token can do nothing else; if it leaks, that's all it can do.
@@ -195,6 +242,9 @@ git commit -m "feat(demo): export demo gold as parquet for the duckdb backend" -
 - **Export / snapshot for serving:** copy finished tables out of the warehouse once, then serve many reads from the copy. Fresh as of the last export.
 - **Arrow:** a typed, column-based format for moving tables between programs without converting to text.
 - **Pre-signed link:** a URL that carries its own short-lived permission to download one file; no login needed, and it expires.
+- **Grounding check:** verifying that what a model says is backed by the data it was given (here, every number by a query result), instead of trusting the prompt.
+- **Flag, don't block:** a check that warns the reader rather than hiding the answer, because a false alarm costs less than a missing answer.
+- **Graceful failure:** an error becomes a plain message the user can act on, not a crash or a stack trace.
 - **Equivalence test:** run the same inputs through two implementations and require the same outputs; here 57 queries on Spark vs DuckDB.
 - **Defence in depth:** a second lock behind the first: even if a query got past `check_sql`, DuckDB itself can't open files.
 - **Databricks Apps:** a web app hosted inside the workspace, behind the Databricks login, with its own identity (a *service principal*). Free Edition: up to 3, each stops after 24 h.

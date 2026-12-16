@@ -106,6 +106,39 @@ def test_loop_runs_tools_and_returns_answer():
     assert any("UNRESOLVED_COLUMN" in m["content"] for m in last if m["role"] == "tool")
 
 
+def test_answer_carries_results_timings_and_the_number_check():
+    chat = scripted(
+        {"content": "", "tool_calls": [tool_call(1, "run_sql", sql="SELECT living_spend FROM monthly_summary")]},
+        {"content": "You spent S$720.81, about S$24.03 a day."},          # 24.03 was never queried
+    )
+    answer = ask("How much did I spend in March 2026?", chat=chat, run_tool=fake_tools)
+
+    assert [(q.sql, q.columns, q.rows) for q in answer.queries] == [
+        ("SELECT living_spend FROM monthly_summary", ["living_spend"], [["720.81"]])]
+    assert answer.unsupported == ["24.03"]
+    assert answer.model_seconds >= 0 and answer.sql_seconds >= 0 and answer.error is None
+
+
+def test_model_failure_is_a_plain_answer_not_a_crash():
+    def broken(messages, specs):
+        raise ConnectionError("Too many requests. Config: host=https://dbc-example.cloud.databricks.com")
+    answer = ask("How much?", chat=broken, run_tool=fake_tools)
+    assert "couldn't reach the language model" in answer.text
+    assert answer.error.startswith("ConnectionError: Too many requests") and "dbc-" not in answer.error
+
+
+def test_tool_crash_goes_back_to_the_model():
+    def crashing(name, args):
+        raise TimeoutError("warehouse unreachable")
+    chat = scripted(
+        {"content": "", "tool_calls": [tool_call(1, "run_sql", sql="SELECT 1")]},
+        {"content": "The data isn't reachable right now."},
+    )
+    answer = ask("How much?", chat=chat, run_tool=crashing)
+    assert answer.text == "The data isn't reachable right now." and answer.queries == []
+    assert "warehouse unreachable" in chat.sent[-1][-1]["content"]
+
+
 def test_loop_asks_again_after_an_empty_reply():
     chat = scripted(
         {"content": "", "tool_calls": [tool_call(1, "run_sql", sql="SELECT living_spend FROM monthly_summary")]},

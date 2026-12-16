@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
 from analyst_agent.agent import tools
+from analyst_agent.agent.grounding import unsupported_numbers
 
 DEFAULT_MODEL = "databricks-qwen35-122b-a10b"  # best of the free Databricks models on our first questions
 MAX_STEPS = 8
@@ -62,10 +64,31 @@ Chat = Callable[[list[dict], list[dict]], dict]  # (messages, tool specs) -> one
 
 
 @dataclass
+class Query:
+    """One query that ran, with its result: what the app shows as a table or a chart."""
+    sql: str
+    columns: list[str]
+    rows: list[list]
+    truncated: bool = False
+    seconds: float = 0.0
+
+
+@dataclass
 class Answer:
     text: str
     sql: list[str] = field(default_factory=list)   # every query that ran, in order
     steps: int = 0
+    queries: list[Query] = field(default_factory=list)  # the same queries, with their results
+    model_seconds: float = 0.0                     # time waiting for the model
+    sql_seconds: float = 0.0                       # time running queries
+    error: str | None = None                       # set when the model or a tool failed; text says so plainly
+    unsupported: list[str] = field(default_factory=list)  # numbers in the text no query result backs up
+
+
+def plain_error(e: Exception) -> str:
+    """An exception as one short line, without the SDK's "Config: host=..." suffix (no workspace URL)."""
+    first = (str(e).strip().splitlines() or [""])[0].split(" Config:")[0]
+    return f"{type(e).__name__}: {first[:200]}" if first else type(e).__name__
 
 
 def databricks_chat(model: str | None = None) -> Chat:
@@ -101,13 +124,28 @@ def call_tool(name: str, args: dict) -> dict | list | str:
         return {"error": e.args[0]}
 
 
+def finish(answer: Answer, question: str) -> Answer:
+    """Check the final text against the query results."""
+    results = [{"rows": q.rows} for q in answer.queries]
+    answer.unsupported = unsupported_numbers(answer.text, results, question) if answer.error is None else []
+    return answer
+
+
 def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool) -> Answer:
     chat = chat or databricks_chat()
     messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": question}]
     answer = Answer(text="")
 
     for answer.steps in range(1, MAX_STEPS + 1):
-        message = chat(messages, TOOL_SPECS)
+        start = time.perf_counter()
+        try:
+            message = chat(messages, TOOL_SPECS)
+        except Exception as e:  # noqa: BLE001 - network, quota, a blocked workspace: say so instead of crashing
+            answer.error = plain_error(e)
+            answer.text = "Sorry, I couldn't reach the language model just now. Please try again in a minute."
+            return finish(answer, question)
+        finally:
+            answer.model_seconds += time.perf_counter() - start
         calls = message.get("tool_calls") or []
         content = text_of(message.get("content"))
         messages.append({"role": "assistant", "content": content, "tool_calls": calls} if calls
@@ -118,7 +156,7 @@ def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool)
                                  "Answer the question now, using the query results above."})
                 continue
             answer.text = content.strip()
-            return answer
+            return finish(answer, question)
 
         for call in calls:
             name = call["function"]["name"]
@@ -126,11 +164,20 @@ def ask(question: str, chat: Chat | None = None, run_tool: Callable = call_tool)
                 args = json.loads(call["function"].get("arguments") or "{}")
             except json.JSONDecodeError:
                 args = {}
-            result = run_tool(name, args)
+            start = time.perf_counter()
+            try:
+                result = run_tool(name, args)
+            except Exception as e:  # noqa: BLE001 - e.g. the warehouse is unreachable: the model can say so
+                result = {"error": f"The tool failed: {plain_error(e)}"}
+            seconds = time.perf_counter() - start
+            if name == "run_sql":
+                answer.sql_seconds += seconds
             if name == "run_sql" and isinstance(result, dict) and "error" not in result:
                 answer.sql.append(result["sql"])
+                answer.queries.append(Query(result["sql"], result.get("columns", []), result.get("rows", []),
+                                            bool(result.get("truncated")), round(seconds, 3)))
             content = result if isinstance(result, str) else json.dumps(result, default=str)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
 
     answer.text = "I couldn't finish within the step limit. Try asking a narrower question."
-    return answer
+    return finish(answer, question)
