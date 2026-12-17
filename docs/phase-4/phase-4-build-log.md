@@ -274,6 +274,62 @@ git commit -m "feat(app): demo and real modes, example questions and follow-ups"
 - friendly errors; technical details only in real mode"
 ```
 
+### 4b: a chart from the result's shape, "How I got this", the ⚠ badge (`charts.py`, `app/chat.py`)
+
+**The chart is picked from the result alone** (`src/analyst_agent/charts.py`, pure functions, tested), never from the question, so the model doesn't have to describe a chart. Values arrive as text from both backends, so each column's kind (date, number, whole number, text) is read from its values.
+
+| Result shape | Drawn as |
+| --- | --- |
+| 1 row of numbers | big numbers (`st.metric`); money columns as S$ |
+| a date column + numbers, up to 40 rows | bars in date order, **with an empty, labelled slot for each month (or day) in between that has no data** |
+| a date column + numbers, more rows | a line (daily series) |
+| a text column + numbers | sideways bars in the query's own order (a top 5 stays ranked), at most 20 |
+| a whole-number label (`study_year`) + numbers | bars |
+| anything else | no chart; the text and the table say enough |
+
+**The no-data rule shaped the time chart.** Tried in Chrome on "Show my living spend for each month":
+
+1. A line chart drew straight through December and June, which have no data: it looked like continuous spending.
+2. Bars on a time axis showed the gaps, but the axis stretched from 2024 to 2028 and below zero.
+3. Bars per month with the missing months filled in: Streamlit's `st.bar_chart` silently dropped the empty months from the axis.
+4. Fixed by drawing this one chart with an explicit Vega-Lite spec that lists every month on the axis. December 2025 and June 2026 now show as empty, labelled slots, with the caption "An empty slot means no data that month (not S$0)".
+
+**"How I got this"** (closed until clicked) replaces the old SQL box: each query with its time and row count, the SQL (wrapped), the result table, and a line splitting the time between the model and SQL. On the first try it showed *model 69.8 s, SQL 0.40 s*: the slow first answer is all model time.
+
+**The ⚠ badge:** when the number check (step 3) finds a number no result backs up, a warning names it and points to "How I got this".
+
+Tried in Chrome on the demo data (17 Dec): "top 5 food items" drew ranked sideways bars with the 5-row table underneath; "living spend for each month" drew monthly bars with the two no-data months as empty slots. Answer times: 70 s, 9 s, 83 s, 21 s; the model wait varies a lot.
+
+Also learned: Streamlit reloads the page file when you interact, but not code it imports from `src/`. After changing `charts.py`, the server had to be restarted to pick it up.
+
+Checked: 11 chart tests (column kinds from text; metric; months as bars in date order; a missing month as an empty slot, not zero; a long daily series as a line; bars keep the query order; study year as a label; at most 20 bars; no chart for text-only results; the last chartable query wins; money formatting) and 4 more page tests (each query with its table; one number as a metric; months get a chart; the ⚠ badge).
+
+Test:
+
+```powershell
+uv run pytest tests/test_charts.py tests/agent/test_chat_app.py
+$env:ANALYST_BACKEND = "duckdb"; uv run streamlit run app/chat.py
+```
+
+Expect 22 passed. On the page, try "What are my top 5 food items by money spent?" and "Show my living spend for each month", then open "How I got this".
+
+Commit, short version:
+
+```
+git add src/analyst_agent/charts.py tests/test_charts.py app tests/agent docs
+git commit -m "feat(app): pick charts from result shape, add how i got this"
+```
+
+Commit with a body:
+
+```
+git add src/analyst_agent/charts.py tests/test_charts.py app tests/agent docs
+git commit -m "feat(app): pick charts from result shape, add how i got this" -m "- charts.py picks metric, monthly bars, line or ranked bars from the result alone
+- a month with no data is an empty labelled slot, never a line through it
+- how i got this: each query's sql, table and time, model vs sql seconds
+- warning badge for numbers no query result backs up"
+```
+
 ## Concepts
 
 - **Least privilege:** give each credential only what its job needs. The public site's job is asking the model, so its token can do nothing else; if it leaks, that's all it can do.
@@ -292,6 +348,9 @@ git commit -m "feat(app): demo and real modes, example questions and follow-ups"
 - **Graceful failure:** an error becomes a plain message the user can act on, not a crash or a stack trace.
 - **Session state:** Streamlit reruns the whole page on every click; `st.session_state` is the per-tab memory that survives the reruns. Gone on refresh.
 - **Conversation history:** earlier messages sent along with the new question, so the model can resolve "and in April?". Kept short (3 turns) for speed and accuracy.
+- **Choosing a chart from data shape:** the kinds of columns (date, number, text) decide the chart, so no one has to ask for one, and the rule can be tested.
+- **Vega-Lite:** the chart language behind Streamlit's charts; writing the spec directly gives control the shortcuts don't (here, every month on the axis).
+- **Module reloading:** a running app reloads the page file, not the libraries it imports; restart after changing `src/`.
 - **Equivalence test:** run the same inputs through two implementations and require the same outputs; here 57 queries on Spark vs DuckDB.
 - **Defence in depth:** a second lock behind the first: even if a query got past `check_sql`, DuckDB itself can't open files.
 - **Databricks Apps:** a web app hosted inside the workspace, behind the Databricks login, with its own identity (a *service principal*). Free Edition: up to 3, each stops after 24 h.

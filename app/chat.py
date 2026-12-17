@@ -16,8 +16,10 @@ import os
 import time
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 
+from analyst_agent import charts
 from analyst_agent.agent import loop, tools
 from analyst_agent.agent.duckdb_backend import DEFAULT_DIR
 
@@ -61,6 +63,50 @@ def data_note() -> str:
             "as a real expense sheet, cleaned by the same Databricks pipeline." + as_of)
 
 
+def draw(chart: charts.Chart | None) -> None:
+    """The chart picked from the result's shape (charts.py decides; this only draws)."""
+    if chart is None:
+        return
+    if chart.kind == "metric":
+        for column, value, slot in zip(chart.y, chart.rows[0], st.columns(len(chart.y))):
+            slot.metric(charts.label(column), charts.show_number(column, value))
+        return
+    frame = pd.DataFrame(chart.rows, columns=chart.columns).rename(columns=charts.label)
+    x, y = charts.label(chart.x), [charts.label(c) for c in chart.y]
+    if chart.kind == "line":
+        frame[x] = pd.to_datetime(frame[x])
+        st.line_chart(frame, x=x, y=y)
+    elif chart.kind == "column":
+        # Every month is listed on the axis, so a month with no data stays as an empty, labelled slot
+        # (st.bar_chart would drop it). One number per slot: the first number column.
+        slots = frame[x].tolist()
+        st.vega_lite_chart(frame, {
+            "mark": {"type": "bar", "tooltip": True},
+            "encoding": {
+                "x": {"field": x, "type": "ordinal", "sort": None, "scale": {"domain": slots},
+                      "axis": {"labelAngle": -45}},
+                "y": {"field": y[0], "type": "quantitative"},
+            },
+        }, use_container_width=True)
+        if frame[y[0]].isna().any():
+            st.caption("An empty slot means no data that month (not S$0).")
+    else:  # bars keep the query's order (a top-5 stays ranked), sideways so long item names fit
+        st.bar_chart(frame, x=x, y=y, horizontal=True, sort=False)
+
+
+def how_i_got_this(answer: loop.Answer, seconds: float) -> None:
+    """Every query with its result table, and where the time went. Closed until clicked."""
+    n = len(answer.queries)
+    with st.expander(f"How I got this ({n} {'query' if n == 1 else 'queries'}, {seconds:.1f} s)"):
+        for i, q in enumerate(answer.queries, 1):
+            st.markdown(f"**Query {i}** · {q.seconds:.2f} s · {len(q.rows)} row{'s' if len(q.rows) != 1 else ''}"
+                        + (" (first 200 shown)" if q.truncated else ""))
+            st.code(q.sql, language="sql", wrap_lines=True)
+            st.dataframe(pd.DataFrame(q.rows, columns=q.columns), hide_index=True)
+        st.caption(f"{answer.steps} steps · model {answer.model_seconds:.1f} s · SQL {answer.sql_seconds:.2f} s. "
+                   "The model writes the SQL and the explanation; every number comes from these results.")
+
+
 def show(turn: dict) -> None:
     with st.chat_message("user"):
         st.markdown(plain(turn["question"]))
@@ -72,11 +118,12 @@ def show(turn: dict) -> None:
                 st.caption(f"Details: {answer.error}")
             return
         st.markdown(plain(answer.text))
-        if answer.sql:
-            with st.expander(f"SQL ({len(answer.sql)} {'query' if len(answer.sql) == 1 else 'queries'})"):
-                for sql in answer.sql:
-                    st.code(sql, language="sql")
-        st.caption(f"{answer.steps} tool steps · {turn['seconds']:.1f} s")
+        if answer.unsupported:
+            st.warning(plain(f"⚠ {len(answer.unsupported)} number(s) in this answer weren't found in any query "
+                             f"result: {', '.join(answer.unsupported)}. The model may have worked them out "
+                             "itself; see How I got this."))
+        draw(charts.chart_for(answer.queries))
+        how_i_got_this(answer, turn["seconds"])
 
 
 def history(turns: list[dict]) -> list[dict]:

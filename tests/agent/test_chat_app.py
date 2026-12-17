@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from analyst_agent.agent.loop import Answer
+from analyst_agent.agent.loop import Answer, Query
 
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest  # noqa: E402
@@ -19,11 +19,39 @@ def ask_on_page(reply) -> AppTest:
         return AppTest.from_file(APP, default_timeout=30).run().chat_input[0].set_value("How much?").run()
 
 
+def answered(text, *queries, **extra):
+    return lambda question, history: Answer(text=text, sql=[q.sql for q in queries], steps=2,
+                                            queries=list(queries), **extra)
+
+
 def test_answer_and_its_sql_appear_with_dollars_kept_literal():
-    page = ask_on_page(lambda question, history: Answer(text="S$5 and S$6.", sql=["SELECT 1"], steps=2))
+    page = ask_on_page(answered("S$5 and S$6.", Query("SELECT 1", ["n"], [["1"]])))
     assert not page.exception
     assert any(r"S\$5 and S\$6." == m.value for m in page.markdown)     # not read as a math formula
     assert page.code[0].value == "SELECT 1"
+
+
+def test_how_i_got_this_shows_each_query_with_its_table():
+    page = ask_on_page(answered("Top items.", Query("SELECT item, spend", ["item", "spend"],
+                                                    [["mala", "51.5"], ["laksa", "40"]], seconds=0.02)))
+    assert "How I got this (1 query" in page.expander[0].label
+    assert page.dataframe[0].value.shape == (2, 2)
+
+
+def test_one_number_is_a_big_metric():
+    page = ask_on_page(answered("S$737.10 in March.", Query("SELECT living_spend", ["living_spend"], [["737.1"]])))
+    assert page.metric[0].label == "Living spend" and page.metric[0].value == "S$737.10"
+
+
+def test_months_get_a_chart():
+    page = ask_on_page(answered("By month.", Query("SELECT month, living_spend", ["month", "living_spend"],
+                                                   [["2026-03-01", "737.1"], ["2026-04-01", "769.62"]])))
+    assert not page.exception and page.get("vega_lite_chart")
+
+
+def test_a_number_without_a_source_gets_the_warning_badge():
+    page = ask_on_page(answered("Less by S$2.58.", Query("SELECT 1", ["n"], [["1"]]), unsupported=["2.58"]))
+    assert any("2.58" in w.value and "weren't found" in w.value for w in page.warning)
 
 
 def test_follow_ups_get_the_earlier_turns():
